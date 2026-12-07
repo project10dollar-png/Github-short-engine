@@ -66,7 +66,7 @@ jobs:
           DURATION: ${{ inputs.clip_duration }}
         run: |
           python engine.py --url "$SOURCE_URL" --duration "$DURATION" --model base
-      - name: Upload Shorts to the connected YouTube channel
+      - name: Upload Shorts to the connected YouTube channel; remove R2 source after all four are scheduled
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
