@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       source_url:
-        description: HTTPS YouTube video URL or direct video URL you own or are authorized to process
+        description: HTTPS direct video URL; Video Bridge passes a temporary private R2 download URL
         required: true
         type: string
       starts_seconds:
