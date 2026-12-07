@@ -70,8 +70,9 @@ jobs:
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
+          SOURCE_TITLE: ${{ inputs.source_title }}
         run: |
-          python publish.py --directory output --title "${{ inputs.source_title }}"
+          python publish.py --directory output --title "$SOURCE_TITLE"
       - name: Keep rendered files as a backup artifact
         if: always()
         uses: actions/upload-artifact@v4
