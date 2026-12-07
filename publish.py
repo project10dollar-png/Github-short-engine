@@ -273,58 +273,71 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", default="output")
     parser.add_argument("--title", default="Video Bridge")
+    parser.add_argument("--mode", default=os.environ.get("PUBLISH_MODE", "four_shorts"),
+                        choices=["single_short", "video_only", "four_shorts", "video_and_shorts"])
     args = parser.parse_args()
+    directory, mode = Path(args.directory), args.mode
+    access_token, channel_id, facebook, tiktok = get_authorization()
+    print(f"Authorized YouTube channel: {channel_id}", flush=True)
 
-    directory = Path(args.directory)
-    files = [directory / f"short-{n}.mp4" for n in range(1, 5)]
-    missing = [str(p) for p in files if not p.is_file()]
-    if missing:
-        raise SystemExit("Missing rendered Shorts: " + ", ".join(missing))
+    base_time = datetime.now(timezone.utc) + timedelta(hours=1)
+    publish_at = base_time.isoformat(timespec="seconds").replace("+00:00", "Z")
+    short_files = []
+    if mode == "single_short":
+        one = directory / "single-short.mp4"
+        if not one.is_file():
+            raise SystemExit("Missing single-short.mp4.")
+        short_files = [one]
+    elif mode in ("four_shorts", "video_and_shorts"):
+        short_files = [directory / f"short-{n}.mp4" for n in range(1, 5)]
+        missing = [str(path) for path in short_files if not path.is_file()]
+        if missing:
+            raise SystemExit("Missing rendered Shorts: " + ", ".join(missing))
 
     report_path = directory / "highlight-report.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
     highlights = report.get("highlights", [])
-    access_token, channel_id, facebook, tiktok = get_authorization()
-    print(f"Authorized YouTube channel: {channel_id}", flush=True)
-    if facebook:
-        print(f"Authorized Facebook Page: {facebook.get('pageName', facebook.get('pageId'))}", flush=True)
-    if tiktok:
-        print(f"Authorized TikTok account: {tiktok.get('displayName', tiktok.get('openId'))}", flush=True)
 
-    base_time = datetime.now(timezone.utc) + timedelta(hours=1)
-    schedule = [base_time + timedelta(hours=i) for i in range(4)]
-    video_ids = []
-    for index, path in enumerate(files, 1):
-        publish_at = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
+    if mode in ("video_only", "video_and_shorts"):
+        originals = sorted(directory.glob("full-video.*"))
+        if not originals:
+            raise SystemExit("Missing original full-video file.")
+        video_id = upload_video(originals[0], access_token, args.title[:95],
+                                "Video lengkap.\n\nDipublikasikan melalui Project10dollar Video Bridge.", publish_at)
+        if not video_id:
+            raise RuntimeError("YouTube returned no video ID for the full video.")
+        print(f"FULL_VIDEO_ID={video_id} PUBLISH_AT={publish_at}", flush=True)
+
+    schedule = [base_time + timedelta(hours=i) for i in range(len(short_files))]
+    for index, path in enumerate(short_files, 1):
+        slot = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
         excerpt = ""
-        if index <= len(highlights):
+        if mode in ("four_shorts", "video_and_shorts") and index <= len(highlights):
             excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip()
-        title = f"{args.title} | Highlight {index} #Shorts"
-        description = f"Cuplikan pilihan otomatis dari video sumber.\n\n{excerpt[:1200]}\n\n#Shorts"
-        video_id = upload_video(path, access_token, title, description, publish_at)
+        label = "Short" if mode == "single_short" else f"Highlight {index}"
+        video_id = upload_video(path, access_token, f"{args.title} | {label} #Shorts",
+                                (excerpt[:1200] + "\n\n" if excerpt else "") + "#Shorts", slot)
         if not video_id:
             raise RuntimeError(f"YouTube returned no video ID for {path.name}.")
-        video_ids.append(video_id)
-        print(f"SHORT_{index}_VIDEO_ID={video_id}", flush=True)
-        print(f"SHORT_{index}_PUBLISH_AT={publish_at}", flush=True)
+        print(f"SHORT_{index}_VIDEO_ID={video_id} PUBLISH_AT={slot}", flush=True)
         time.sleep(2)
 
-    if facebook:
-        for index, path in enumerate(files, 1):
-            publish_at = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
+    if facebook and short_files:
+        for index, path in enumerate(short_files, 1):
+            slot = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
             excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip() if index <= len(highlights) else ""
-            title = f"{args.title} | Highlight {index}"
-            description = f"{excerpt[:1200]}\n\n#Reels"
-            publish_facebook_reel(path, facebook, title, description, publish_at)
+            label = "Short" if len(short_files) == 1 else f"Highlight {index}"
+            publish_facebook_reel(path, facebook, f"{args.title} | {label}",
+                                  (excerpt[:1200] + "\n\n" if excerpt else "") + "#Reels", slot)
 
-    if tiktok:
-        print("TikTok does not provide a scheduled-publish field; publishing each clip at its scheduled time.", flush=True)
-        for index, path in enumerate(files, 1):
+    if tiktok and short_files:
+        print("TikTok has no scheduled-publish field; publishing each Short at its hourly slot.", flush=True)
+        for index, path in enumerate(short_files, 1):
             wait_until(schedule[index - 1])
-            title = f"{args.title} | Highlight {index} #Shorts"
-            publish_tiktok_video(path, tiktok, title)
+            label = "Short" if len(short_files) == 1 else f"Highlight {index}"
+            publish_tiktok_video(path, tiktok, f"{args.title} | {label} #Shorts")
 
-    print("All connected platforms accepted their four scheduled/published Shorts.", flush=True)
+    print(f"Publishing mode completed: {mode}", flush=True)
     try:
         cleanup_r2_source()
     except Exception as exc:
