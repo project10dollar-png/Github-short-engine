@@ -1,4 +1,5 @@
 name: Build four Shorts
+run-name: Video Bridge ${{ inputs.job_id }}
 
 on:
   workflow_dispatch:
@@ -8,7 +9,7 @@ on:
         required: true
         type: string
       starts_seconds:
-        description: Legacy field retained for Video Bridge compatibility; AI automatically selects highlights
+        description: AI automatically selects highlights
         required: false
         default: "auto"
         type: string
@@ -16,6 +17,23 @@ on:
         description: Duration target for each Short (15–180 seconds)
         required: true
         default: "45"
+        type: string
+      job_id:
+        description: Unique Video Bridge job identifier
+        required: true
+        type: string
+      upload_token:
+        description: Short-lived one-time authorization for the connected YouTube channel
+        required: true
+        type: string
+      worker_url:
+        description: Video Bridge callback URL
+        required: true
+        type: string
+      source_title:
+        description: Original source video title
+        required: false
+        default: "Video Bridge"
         type: string
 
 permissions:
@@ -26,9 +44,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  render:
+  render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,6 +54,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -43,18 +63,27 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Select highlights with Whisper AI and render Shorts
+      - name: Select highlights with Whisper AI and render four Shorts
         env:
           SOURCE_URL: ${{ inputs.source_url }}
           DURATION: ${{ inputs.clip_duration }}
         run: |
           python engine.py --url "$SOURCE_URL" --duration "$DURATION" --model base
-      - name: Upload output artifact
+      - name: Upload Shorts to the connected YouTube channel
+        env:
+          WORKER_URL: ${{ inputs.worker_url }}
+          UPLOAD_TOKEN: ${{ inputs.upload_token }}
+          SOURCE_TITLE: ${{ inputs.source_title }}
+        run: |
+          echo "::add-mask::$UPLOAD_TOKEN"
+          python publish.py --directory output --title "$SOURCE_TITLE"
+      - name: Keep rendered files as a backup artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: four-shorts
           path: |
             output/*.mp4
             output/highlight-report.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 3
