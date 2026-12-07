@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
@@ -171,6 +172,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="HTTPS direct video URL or YouTube video URL")
+    parser.add_argument("--mode", default="four_shorts", choices=["single_short", "video_only", "four_shorts", "video_and_shorts"])
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
@@ -188,6 +190,33 @@ def main():
     duration = media_duration(source)
     if duration < 15:
         raise SystemExit("Source video is shorter than 15 seconds")
+
+    # Keep a clean copy of the original for full-video publishing when requested.
+    if args.mode in ("video_only", "video_and_shorts"):
+        original = output_dir / ("full-video" + (source.suffix or ".mp4"))
+        shutil.copy2(source, original)
+        print(f"Prepared original full video: {original}", flush=True)
+
+    if args.mode == "video_only":
+        source.unlink(missing_ok=True)
+        print("Video-only mode: skipped Whisper and Shorts rendering.", flush=True)
+        return
+
+    if args.mode == "single_short":
+        if duration > 180:
+            raise SystemExit("A single YouTube Short must be 180 seconds or shorter. Choose four Shorts or full video.")
+        target = output_dir / "single-short.mp4"
+        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+        run(["ffmpeg", "-hide_banner", "-y", "-i", str(source), "-t", "180", "-vf", video_filter,
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
+             "-b:a", "128k", "-movflags", "+faststart", str(target)])
+        (output_dir / "highlight-report.json").write_text(
+            json.dumps({"mode": args.mode, "highlights": []}, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        source.unlink(missing_ok=True)
+        print("Created one complete vertical Short; skipped four-highlight splitting.", flush=True)
+        return
 
     segments, language = transcribe(source, args.model)
     highlights = choose_highlights(segments, duration, args.duration, language)
