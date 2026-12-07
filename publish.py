@@ -37,7 +37,7 @@ def get_authorization():
     data = response.json()
     if not data.get("accessToken") or not data.get("channelId"):
         raise RuntimeError("Video Bridge did not return a valid YouTube authorization.")
-    return data["accessToken"], data["channelId"]
+    return data["accessToken"], data["channelId"], data.get("facebook"), data.get("tiktok")
 
 
 def upload_video(path: Path, access_token: str, title: str, description: str, publish_at: str):
@@ -106,6 +106,145 @@ def upload_video(path: Path, access_token: str, title: str, description: str, pu
     raise RuntimeError(f"YouTube upload did not complete for {path.name}.")
 
 
+
+def publish_facebook_reel(path: Path, account: dict, title: str, description: str, publish_at: str):
+    """Upload a Reel to the connected Facebook Page and schedule it."""
+    page_id, token = account["pageId"], account["accessToken"]
+    base = "https://graph.facebook.com/v27.0"
+    start = requests.post(
+        f"{base}/{page_id}/video_reels",
+        params={"upload_phase": "start", "access_token": token},
+        timeout=60,
+    )
+    start.raise_for_status()
+    video_id = start.json().get("video_id")
+    if not video_id:
+        raise RuntimeError("Facebook did not return a Reel video_id.")
+
+    size = path.stat().st_size
+    with path.open("rb") as source:
+        uploaded = requests.post(
+            f"https://rupload.facebook.com/video-upload/v27.0/{video_id}",
+            headers={
+                "Authorization": "OAuth " + token,
+                "offset": "0",
+                "file_size": str(size),
+                "Content-Type": "application/octet-stream",
+            },
+            data=source,
+            timeout=(60, 600),
+        )
+    uploaded.raise_for_status()
+    if uploaded.json().get("success") is not True:
+        raise RuntimeError("Facebook Reel binary upload was not accepted.")
+
+    scheduled_epoch = int(datetime.fromisoformat(publish_at.replace("Z", "+00:00")).timestamp())
+    finish = requests.post(
+        f"{base}/{page_id}/video_reels",
+        data={
+            "video_id": video_id,
+            "upload_phase": "finish",
+            "video_state": "SCHEDULED",
+            "scheduled_publish_time": scheduled_epoch,
+            "title": title[:100],
+            "description": description[:5000],
+            "access_token": token,
+        },
+        timeout=90,
+    )
+    finish.raise_for_status()
+    result = finish.json()
+    if result.get("success") is not True:
+        raise RuntimeError("Facebook did not confirm Reel scheduling: " + json.dumps(result)[:500])
+    print(f"FACEBOOK_REEL_SCHEDULED={video_id} AT={publish_at}", flush=True)
+    return video_id
+
+
+def publish_tiktok_video(path: Path, account: dict, title: str):
+    """Direct-post one MP4 to TikTok. TikTok does not expose a publish-at field."""
+    token = account["accessToken"]
+    api = "https://open.tiktokapis.com"
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json; charset=UTF-8"}
+
+    creator = requests.get(
+        api + "/v2/post/publish/creator_info/query/",
+        headers={"Authorization": "Bearer " + token},
+        timeout=45,
+    )
+    creator.raise_for_status()
+    creator_data = creator.json()
+    if creator_data.get("error", {}).get("code") != "ok":
+        raise RuntimeError("TikTok creator info failed: " + json.dumps(creator_data)[:500])
+    privacy_options = creator_data.get("data", {}).get("privacy_level_options", [])
+    privacy = os.environ.get("TIKTOK_PRIVACY_LEVEL", "PUBLIC_TO_EVERYONE")
+    if privacy not in privacy_options:
+        raise RuntimeError(
+            f"TikTok privacy level {privacy} is unavailable for this account. "
+            f"Available choices: {', '.join(privacy_options)}"
+        )
+
+    size = path.stat().st_size
+    chunk_size = min(10 * 1024 * 1024, size)
+    total_chunks = (size + chunk_size - 1) // chunk_size
+    init = requests.post(
+        api + "/v2/post/publish/video/init/",
+        headers=headers,
+        json={
+            "post_info": {
+                "title": title[:2200],
+                "privacy_level": privacy,
+                "disable_duet": False,
+                "disable_comment": False,
+                "disable_stitch": False,
+            },
+            "source_info": {
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": chunk_size,
+                "total_chunk_count": total_chunks,
+            },
+        },
+        timeout=60,
+    )
+    init.raise_for_status()
+    init_data = init.json()
+    if init_data.get("error", {}).get("code") != "ok":
+        raise RuntimeError("TikTok post initialization failed: " + json.dumps(init_data)[:500])
+    upload_url = init_data.get("data", {}).get("upload_url")
+    publish_id = init_data.get("data", {}).get("publish_id")
+    if not upload_url or not publish_id:
+        raise RuntimeError("TikTok did not return upload_url and publish_id.")
+
+    offset = 0
+    with path.open("rb") as source:
+        while offset < size:
+            chunk = source.read(min(chunk_size, size - offset))
+            end = offset + len(chunk) - 1
+            response = requests.put(
+                upload_url,
+                headers={
+                    "Content-Type": "video/mp4",
+                    "Content-Length": str(len(chunk)),
+                    "Content-Range": f"bytes {offset}-{end}/{size}",
+                },
+                data=chunk,
+                timeout=(60, 300),
+            )
+            response.raise_for_status()
+            offset = end + 1
+            print(f"TIKTOK_UPLOAD={path.name} {offset}/{size}", flush=True)
+    print(f"TIKTOK_PUBLISH_ACCEPTED={publish_id}", flush=True)
+    return publish_id
+
+
+def wait_until(when: datetime):
+    while True:
+        remaining = (when - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 60))
+
+
 def cleanup_r2_source():
     """Delete the private R2 source only after all four YouTube uploads are scheduled."""
     worker = os.environ["WORKER_URL"].rstrip("/")
@@ -145,38 +284,52 @@ def main():
     report_path = directory / "highlight-report.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
     highlights = report.get("highlights", [])
-    access_token, channel_id = get_authorization()
+    access_token, channel_id, facebook, tiktok = get_authorization()
     print(f"Authorized YouTube channel: {channel_id}", flush=True)
+    if facebook:
+        print(f"Authorized Facebook Page: {facebook.get('pageName', facebook.get('pageId'))}", flush=True)
+    if tiktok:
+        print(f"Authorized TikTok account: {tiktok.get('displayName', tiktok.get('openId'))}", flush=True)
 
-    previous_publish = None
+    base_time = datetime.now(timezone.utc) + timedelta(hours=1)
+    schedule = [base_time + timedelta(hours=i) for i in range(4)]
+    video_ids = []
     for index, path in enumerate(files, 1):
-        now = datetime.now(timezone.utc)
-        scheduled = now + timedelta(hours=1) if previous_publish is None else max(
-            now + timedelta(minutes=15), previous_publish + timedelta(hours=1)
-        )
-        previous_publish = scheduled
-        publish_at = scheduled.isoformat(timespec="seconds").replace("+00:00", "Z")
+        publish_at = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
         excerpt = ""
         if index <= len(highlights):
             excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip()
         title = f"{args.title} | Highlight {index} #Shorts"
-        description = (
-            f"Cuplikan pilihan otomatis dari video sumber.\n\n"
-            f"{excerpt[:1200]}\n\n#Shorts"
-        )
+        description = f"Cuplikan pilihan otomatis dari video sumber.\\n\\n{excerpt[:1200]}\\n\\n#Shorts"
         video_id = upload_video(path, access_token, title, description, publish_at)
         if not video_id:
             raise RuntimeError(f"YouTube returned no video ID for {path.name}.")
+        video_ids.append(video_id)
         print(f"SHORT_{index}_VIDEO_ID={video_id}", flush=True)
         print(f"SHORT_{index}_PUBLISH_AT={publish_at}", flush=True)
         time.sleep(2)
 
-    print("All four Shorts were uploaded and scheduled one hour apart.", flush=True)
+    if facebook:
+        for index, path in enumerate(files, 1):
+            publish_at = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
+            excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip() if index <= len(highlights) else ""
+            title = f"{args.title} | Highlight {index}"
+            description = f"{excerpt[:1200]}\\n\\n#Reels"
+            publish_facebook_reel(path, facebook, title, description, publish_at)
+
+    if tiktok:
+        print("TikTok does not provide a scheduled-publish field; publishing each clip at its scheduled time.", flush=True)
+        for index, path in enumerate(files, 1):
+            wait_until(schedule[index - 1])
+            title = f"{args.title} | Highlight {index} #Shorts"
+            publish_tiktok_video(path, tiktok, title)
+
+    print("All connected platforms accepted their four scheduled/published Shorts.", flush=True)
     try:
         cleanup_r2_source()
     except Exception as exc:
-        # Do not undo a successful YouTube publication; the R2 lifecycle rule is the fallback.
         print(f"WARNING: immediate R2 cleanup failed; lifecycle cleanup will remove it within 24h: {exc}", flush=True)
+
 
 
 if __name__ == "__main__":
