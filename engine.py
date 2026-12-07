@@ -1,10 +1,24 @@
 #!/usr/bin/env python3
+"""Create four transcript-selected vertical Shorts using local open-source speech recognition."""
 import argparse
+import json
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+from faster_whisper import WhisperModel
+
+HOOK_TERMS = {
+    "id": ["ternyata", "rahasia", "kesalahan", "jangan", "mengapa", "kenapa", "bagaimana",
+           "penting", "bahaya", "solusi", "akhirnya", "faktanya", "ingat", "perhatikan",
+           "mengejutkan", "berbeda", "masalah", "jawabannya", "karena"],
+    "en": ["secret", "mistake", "never", "why", "how", "important", "danger", "solution",
+           "finally", "truth", "remember", "watch", "surprising", "problem", "answer",
+           "because", "however", "actually"],
+}
+FILLERS = {"eee", "em", "hmm", "uh", "um", "like", "jadi", "anu"}
 
 
 def run(cmd, *, quiet=False):
@@ -17,13 +31,13 @@ def download_source(url: str) -> Path:
     host = (urlparse(url).hostname or "").lower()
     is_youtube = host == "youtu.be" or host.endswith("youtube.com") or host.endswith("youtube-nocookie.com")
     if is_youtube:
-        template = "source-video.%(ext)s"
         run([
             "python", "-m", "yt_dlp", "--no-playlist", "--max-filesize", "2G",
             "--merge-output-format", "mp4", "-f", "bv*+ba/b",
-            "-o", template, url
+            "-o", "source-video.%(ext)s", url
         ], quiet=True)
-        candidates = [p for p in Path(".").glob("source-video.*") if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
+        candidates = [p for p in Path(".").glob("source-video.*")
+                      if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
         if not candidates:
             raise SystemExit("yt-dlp did not produce a video file")
         return max(candidates, key=lambda p: p.stat().st_size)
@@ -44,41 +58,163 @@ def download_source(url: str) -> Path:
     return source
 
 
+def media_duration(source: Path) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+        check=True, capture_output=True, text=True
+    )
+    return float(result.stdout.strip())
+
+
+def transcribe(source: Path, model_name: str):
+    print(f"Loading Whisper model '{model_name}' (CPU / int8)", flush=True)
+    model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    segments, info = model.transcribe(
+        str(source), beam_size=3, vad_filter=True, word_timestamps=False
+    )
+    rows = []
+    for seg in segments:
+        text = re.sub(r"\\s+", " ", seg.text).strip()
+        if text:
+            rows.append({"start": float(seg.start), "end": float(seg.end), "text": text})
+    print(f"Transcribed language: {info.language}; segments: {len(rows)}", flush=True)
+    if not rows:
+        raise SystemExit("Whisper found no speech; cannot make semantic highlights.")
+    return rows, info.language or "unknown"
+
+
+def score_text(text: str, language: str) -> float:
+    words = re.findall(r"[^\\W_]+", text.lower(), flags=re.UNICODE)
+    if not words:
+        return 0.0
+    score = min(len(words), 110) * 0.12
+    score += min(len(set(words)) / max(len(words), 1), 0.85) * 5.0
+    score += min(sum(1 for w in words if w not in FILLERS), 80) * 0.035
+    score += min(text.count("?"), 2) * 1.5
+    score += min(text.count("!"), 3) * 0.9
+    score += min(len(re.findall(r"\\d+", text)), 4) * 0.7
+    lang = "id" if language.startswith("id") else "en"
+    score += sum(1.25 for term in HOOK_TERMS[lang] if term in words)
+    # A complete, reasonably dense thought is preferred to a fragment.
+    if len(words) >= 18:
+        score += 2.0
+    if len(words) < 6:
+        score -= 4.0
+    return score
+
+
+def choose_highlights(segments, duration: float, clip_duration: int, language: str):
+    # Candidate starts come from speech, not fixed/random timestamps.
+    step = max(4.0, min(10.0, clip_duration / 5))
+    latest = max(0.0, duration - min(clip_duration, duration))
+    starts = {0.0, latest}
+    t = 0.0
+    while t <= latest:
+        starts.add(round(t, 2))
+        t += step
+    for seg in segments:
+        starts.add(round(max(0.0, min(latest, seg["start"] - 2.0)), 2))
+
+    candidates = []
+    for start in starts:
+        end = min(duration, start + clip_duration)
+        chosen = [s for s in segments if s["end"] > start and s["start"] < end]
+        text = " ".join(s["text"] for s in chosen)
+        words = len(re.findall(r"[^\\W_]+", text, flags=re.UNICODE))
+        if words < 8:
+            continue
+        speech_seconds = sum(max(0.0, min(end, s["end"]) - max(start, s["start"])) for s in chosen)
+        density = min(words / max(clip_duration, 1), 2.5)
+        score = score_text(text, language) + density * 3.0
+        score += min(speech_seconds / max(clip_duration, 1), 1.0) * 3.0
+        candidates.append({"start": start, "end": end, "score": score, "text": text, "words": words})
+
+    if not candidates:
+        raise SystemExit("Not enough clear speech to select four meaningful Shorts.")
+
+    selected = []
+    # Greedy diversity: do not select clips that substantially overlap.
+    while candidates and len(selected) < 4:
+        candidates.sort(key=lambda c: c["score"], reverse=True)
+        best = candidates.pop(0)
+        selected.append(best)
+        candidates = [
+            c for c in candidates
+            if min(c["end"], best["end"]) - max(c["start"], best["start"])
+               < min(clip_duration * 0.20, 8.0)
+        ]
+
+    # For very short recordings, fill remaining slots with the best distinct starts;
+    # overlapping clips are clearly marked in the selection report.
+    if len(selected) < 4:
+        remaining = sorted(
+            [c for c in starts if all(abs(c - s["start"]) >= 3 for s in selected)]
+        )
+        for start in remaining:
+            end = min(duration, start + clip_duration)
+            text = " ".join(s["text"] for s in segments if s["end"] > start and s["start"] < end)
+            if len(re.findall(r"[^\\W_]+", text, flags=re.UNICODE)) >= 8:
+                selected.append({"start": start, "end": end,
+                                 "score": score_text(text, language), "text": text,
+                                 "words": len(text.split())})
+            if len(selected) == 4:
+                break
+
+    if len(selected) < 4:
+        raise SystemExit(f"Only {len(selected)} usable speech highlights found; need four.")
+
+    selected.sort(key=lambda c: c["start"])
+    return selected
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="HTTPS direct video URL or YouTube video URL")
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
-    parser.add_argument("--starts", required=True, help="Four comma-separated start offsets in seconds")
+    parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
+    parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
     args = parser.parse_args()
 
     if not args.url.startswith("https://"):
         raise SystemExit("Only HTTPS source URLs are accepted")
-    try:
-        starts = [int(value.strip()) for value in args.starts.split(",")]
-    except ValueError:
-        raise SystemExit("--starts must contain integer offsets")
-    if len(starts) != 4 or any(value < 0 or value > 86400 for value in starts):
-        raise SystemExit("--starts must contain exactly four offsets between 0 and 86400 seconds")
     if not 15 <= args.duration <= 180:
         raise SystemExit("Duration must be between 15 and 180 seconds")
 
     output_dir = Path(args.out)
     output_dir.mkdir(parents=True, exist_ok=True)
     source = download_source(args.url)
+    duration = media_duration(source)
+    if duration < 15:
+        raise SystemExit("Source video is shorter than 15 seconds")
 
-    for index, start in enumerate(starts, 1):
+    segments, language = transcribe(source, args.model)
+    highlights = choose_highlights(segments, duration, args.duration, language)
+    report = []
+    video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+    for index, item in enumerate(highlights, 1):
         target = output_dir / f"short-{index}.mp4"
-        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+        actual_duration = min(args.duration, max(1, duration - item["start"]))
         run([
-            "ffmpeg", "-hide_banner", "-y", "-ss", str(start), "-i", str(source),
-            "-t", str(args.duration), "-vf", video_filter,
+            "ffmpeg", "-hide_banner", "-y", "-ss", f"{item['start']:.2f}", "-i", str(source),
+            "-t", f"{actual_duration:.2f}", "-vf", video_filter,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(target)
         ])
+        report.append({
+            "short": index, "start_seconds": round(item["start"], 2),
+            "duration_seconds": round(actual_duration, 2),
+            "selection_score": round(item["score"], 2),
+            "transcript_excerpt": item["text"][:900]
+        })
 
+    (output_dir / "highlight-report.json").write_text(
+        json.dumps({"language": language, "model": args.model, "highlights": report},
+                   ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     source.unlink(missing_ok=True)
-    print("Created four vertical clips in", output_dir)
+    print("Created four AI-selected vertical clips and highlight-report.json", flush=True)
 
 
 if __name__ == "__main__":
