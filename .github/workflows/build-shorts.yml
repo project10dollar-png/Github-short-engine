@@ -1,0 +1,57 @@
+name: Build four Shorts
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: Temporary HTTPS URL for a video you own or are authorized to process
+        required: true
+        type: string
+      starts_seconds:
+        description: Four comma-separated start offsets, e.g. 12,95,180,260
+        required: true
+        type: string
+      clip_duration:
+        description: Duration of each Short (15–180 seconds)
+        required: true
+        default: "45"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: short-engine-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Render four vertical Shorts
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          STARTS: ${{ inputs.starts_seconds }}
+          DURATION: ${{ inputs.clip_duration }}
+        run: |
+          python engine.py --url "$SOURCE_URL" --starts "$STARTS" --duration "$DURATION"
+      - name: Upload output artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: four-shorts
+          path: output/*.mp4
+          if-no-files-found: error
+          retention-days: 3
