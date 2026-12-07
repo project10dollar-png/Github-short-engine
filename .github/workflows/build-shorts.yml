@@ -8,11 +8,12 @@ on:
         required: true
         type: string
       starts_seconds:
-        description: Four comma-separated start offsets, e.g. 12,95,180,260
-        required: true
+        description: Legacy field retained for Video Bridge compatibility; AI automatically selects highlights
+        required: false
+        default: "auto"
         type: string
       clip_duration:
-        description: Duration of each Short (15–180 seconds)
+        description: Duration target for each Short (15–180 seconds)
         required: true
         default: "45"
         type: string
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,19 +40,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Render four vertical Shorts
+      - name: Select highlights with Whisper AI and render Shorts
         env:
           SOURCE_URL: ${{ inputs.source_url }}
-          STARTS: ${{ inputs.starts_seconds }}
           DURATION: ${{ inputs.clip_duration }}
         run: |
-          python engine.py --url "$SOURCE_URL" --starts "$STARTS" --duration "$DURATION"
+          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --model base
       - name: Upload output artifact
         uses: actions/upload-artifact@v4
         with:
           name: four-shorts
-          path: output/*.mp4
+          path: |
+            output/*.mp4
+            output/highlight-report.json
           if-no-files-found: error
           retention-days: 3
