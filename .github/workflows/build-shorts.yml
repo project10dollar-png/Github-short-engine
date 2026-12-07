@@ -22,10 +22,6 @@ on:
         description: Unique Video Bridge job identifier
         required: true
         type: string
-      upload_token:
-        description: Short-lived one-time authorization for the connected YouTube channel
-        required: true
-        type: string
       worker_url:
         description: Video Bridge callback URL
         required: true
@@ -38,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: short-engine-${{ github.run_id }}
@@ -72,11 +69,9 @@ jobs:
       - name: Upload Shorts to the connected YouTube channel
         env:
           WORKER_URL: ${{ inputs.worker_url }}
-          UPLOAD_TOKEN: ${{ inputs.upload_token }}
-          SOURCE_TITLE: ${{ inputs.source_title }}
+          JOB_ID: ${{ inputs.job_id }}
         run: |
-          echo "::add-mask::$UPLOAD_TOKEN"
-          python publish.py --directory output --title "$SOURCE_TITLE"
+          python publish.py --directory output --title "${{ inputs.source_title }}"
       - name: Keep rendered files as a backup artifact
         if: always()
         uses: actions/upload-artifact@v4
