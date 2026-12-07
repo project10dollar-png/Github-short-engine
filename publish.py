@@ -37,7 +37,7 @@ def get_authorization():
     data = response.json()
     if not data.get("accessToken") or not data.get("channelId"):
         raise RuntimeError("Video Bridge did not return a valid YouTube authorization.")
-    return data["accessToken"], data["channelId"], data.get("facebook"), data.get("tiktok")
+    return data["accessToken"], data["channelId"], data.get("facebook"), data.get("tiktok"), data.get("threads")
 
 
 def upload_video(path: Path, access_token: str, title: str, description: str, publish_at: str):
@@ -237,6 +237,90 @@ def publish_tiktok_video(path: Path, account: dict, title: str):
     return publish_id
 
 
+def github_oidc_token():
+    request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    separator = "&" if "?" in request_url else "?"
+    response = requests.get(
+        request_url + separator + urlencode({"audience": "project10dollar-video-bridge"}),
+        headers={"Authorization": "Bearer " + request_token},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["value"]
+
+
+def publish_threads_video(path: Path, account: dict, title: str):
+    """Upload a temporary video to R2, then publish it using the official Threads API."""
+    worker = os.environ["WORKER_URL"].rstrip("/")
+    job_id = os.environ["JOB_ID"]
+    headers = {"Authorization": "Bearer " + github_oidc_token()}
+    with path.open("rb") as source:
+        uploaded = requests.post(
+            f"{worker}/api/threads/media-upload",
+            params={"job": job_id, "name": path.name},
+            headers={**headers, "Content-Type": "video/mp4"},
+            data=source,
+            timeout=(60, 600),
+        )
+    uploaded.raise_for_status()
+    media = uploaded.json()
+    video_url = media.get("videoUrl")
+    if not video_url:
+        raise RuntimeError("Video Bridge did not return a temporary Threads media URL.")
+
+    api = "https://graph.threads.net/v1.0"
+    token = account["accessToken"]
+    user_id = account["userId"]
+    created = requests.post(
+        f"{api}/{user_id}/threads",
+        data={
+            "media_type": "VIDEO",
+            "video_url": video_url,
+            "text": (title[:500] + " #Shorts")[:500],
+            "access_token": token,
+        },
+        timeout=90,
+    )
+    created.raise_for_status()
+    result = created.json()
+    container_id = result.get("id")
+    if not container_id:
+        raise RuntimeError("Threads did not return a media container ID: " + json.dumps(result)[:500])
+
+    # Threads processes video asynchronously; wait for its container to finish.
+    ready = False
+    for _ in range(30):
+        check = requests.get(
+            f"{api}/{container_id}",
+            params={"fields": "status,error_message", "access_token": token},
+            timeout=45,
+        )
+        check.raise_for_status()
+        state = check.json()
+        status = state.get("status")
+        if status == "FINISHED":
+            ready = True
+            break
+        if status in ("ERROR", "EXPIRED"):
+            raise RuntimeError("Threads video processing failed: " + json.dumps(state)[:500])
+        time.sleep(10)
+    if not ready:
+        raise RuntimeError("Threads video processing timed out.")
+
+    published = requests.post(
+        f"{api}/{user_id}/threads_publish",
+        data={"creation_id": container_id, "access_token": token},
+        timeout=90,
+    )
+    published.raise_for_status()
+    post_id = published.json().get("id")
+    if not post_id:
+        raise RuntimeError("Threads did not confirm the post: " + published.text[:500])
+    print(f"THREADS_VIDEO_PUBLISHED={post_id}", flush=True)
+    return post_id
+
+
 def wait_until(when: datetime):
     while True:
         remaining = (when - datetime.now(timezone.utc)).total_seconds()
@@ -277,7 +361,7 @@ def main():
                         choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     args = parser.parse_args()
     directory, mode = Path(args.directory), args.mode
-    access_token, channel_id, facebook, tiktok = get_authorization()
+    access_token, channel_id, facebook, tiktok, threads = get_authorization()
     print(f"Authorized YouTube channel: {channel_id}", flush=True)
 
     base_time = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -341,6 +425,13 @@ def main():
             wait_until(schedule[index - 1])
             label = "Short" if len(short_files) == 1 else f"Highlight {index}"
             publish_tiktok_video(path, tiktok, f"{args.title} | {label} #Shorts")
+
+    if threads and short_files:
+        print("Threads has no publish-at field; publishing each video at its hourly slot.", flush=True)
+        for index, path in enumerate(short_files, 1):
+            wait_until(schedule[index - 1])
+            label = "Short" if len(short_files) == 1 else f"Highlight {index}"
+            publish_threads_video(path, threads, f"{args.title} | {label}")
 
     print(f"Publishing mode completed: {mode}", flush=True)
     try:
