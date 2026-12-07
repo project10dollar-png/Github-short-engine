@@ -176,7 +176,7 @@ def publish_tiktok_video(path: Path, account: dict, title: str):
     if creator_data.get("error", {}).get("code") != "ok":
         raise RuntimeError("TikTok creator info failed: " + json.dumps(creator_data)[:500])
     privacy_options = creator_data.get("data", {}).get("privacy_level_options", [])
-    privacy = os.environ.get("TIKTOK_PRIVACY_LEVEL", "PUBLIC_TO_EVERYONE")
+    privacy = os.environ.get("TIKTOK_PRIVACY_LEVEL", "SELF_ONLY")
     if privacy not in privacy_options:
         raise RuntimeError(
             f"TikTok privacy level {privacy} is unavailable for this account. "
@@ -300,7 +300,7 @@ def main():
         if index <= len(highlights):
             excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip()
         title = f"{args.title} | Highlight {index} #Shorts"
-        description = f"Cuplikan pilihan otomatis dari video sumber.\\n\\n{excerpt[:1200]}\\n\\n#Shorts"
+        description = f"Cuplikan pilihan otomatis dari video sumber.\n\n{excerpt[:1200]}\n\n#Shorts"
         video_id = upload_video(path, access_token, title, description, publish_at)
         if not video_id:
             raise RuntimeError(f"YouTube returned no video ID for {path.name}.")
@@ -314,7 +314,7 @@ def main():
             publish_at = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
             excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip() if index <= len(highlights) else ""
             title = f"{args.title} | Highlight {index}"
-            description = f"{excerpt[:1200]}\\n\\n#Reels"
+            description = f"{excerpt[:1200]}\n\n#Reels"
             publish_facebook_reel(path, facebook, title, description, publish_at)
 
     if tiktok:
