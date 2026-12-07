@@ -246,7 +246,7 @@ def wait_until(when: datetime):
 
 
 def cleanup_r2_source():
-    """Delete the private R2 source only after all four YouTube uploads are scheduled."""
+    """Delete the private R2 source only after all configured platforms accept all four Shorts."""
     worker = os.environ["WORKER_URL"].rstrip("/")
     request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
