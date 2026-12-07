@@ -29,3 +29,25 @@ This is an automatic first-pass editor, not a human-level semantic editor. It wo
 - No video is committed to Git. Artifacts expire after 3 days.
 - Do not submit private videos unless you own them or have permission to process them.
 - Never put OAuth tokens, passwords, or permanent private URLs in workflow inputs.
+
+
+## Multi-platform publishing
+
+The Video Bridge publishing adapter now supports:
+- YouTube Shorts scheduled through the YouTube Data API.
+- Facebook Reels uploaded through Meta's Page Reels Publishing API and scheduled one hour apart.
+- TikTok Direct Post through the Content Posting API. TikTok does not expose a publish-at field, so the GitHub runner waits until each one-hour slot before sending the clip.
+
+Connect Facebook and TikTok from the Video Bridge dashboard after Google/YouTube is connected. The Worker needs these additional Cloudflare secrets:
+- `FACEBOOK_APP_ID`
+- `FACEBOOK_APP_SECRET`
+- `TIKTOK_CLIENT_KEY`
+- `TIKTOK_CLIENT_SECRET`
+
+OAuth redirect URLs to register:
+- `https://project10dollar-video-bridge.the-todays.workers.dev/oauth/facebook/callback`
+- `https://project10dollar-video-bridge.the-todays.workers.dev/oauth/tiktok/callback`
+
+Facebook requires a Page token with `pages_show_list`, `pages_manage_posts`, and `pages_read_engagement`. TikTok requires an approved Content Posting API app and the `video.publish` scope. TikTok's unaudited apps are restricted to private visibility; the workflow defaults to `SELF_ONLY`. After TikTok app audit, set the repository Actions variable `TIKTOK_PRIVACY_LEVEL` to an option returned by TikTok creator-info (for example `PUBLIC_TO_EVERYONE`).
+
+R2 source cleanup runs only after the configured platform uploads/scheduling steps complete successfully. If a platform fails, the workflow fails without deleting the source immediately; the configured R2 lifecycle expiry remains the fallback.
