@@ -71,6 +71,7 @@ jobs:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
           SOURCE_TITLE: ${{ inputs.source_title }}
+          TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
         run: |
           python publish.py --directory output --title "$SOURCE_TITLE"
       - name: Keep rendered files as a backup artifact
