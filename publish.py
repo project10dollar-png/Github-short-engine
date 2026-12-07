@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import time
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,10 +16,21 @@ API = "https://www.googleapis.com/upload/youtube/v3/videos"
 
 def get_authorization():
     worker = os.environ["WORKER_URL"].rstrip("/")
-    token = os.environ["UPLOAD_TOKEN"]
+    request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    audience = "project10dollar-video-bridge"
+    separator = "&" if "?" in request_url else "?"
+    oidc_response = requests.get(
+        request_url + separator + urlencode({"audience": audience}),
+        headers={"Authorization": "Bearer " + request_token},
+        timeout=30,
+    )
+    oidc_response.raise_for_status()
+    oidc_token = oidc_response.json()["value"]
     response = requests.post(
         worker + "/api/shorts/authorize",
-        json={"token": token},
+        headers={"Authorization": "Bearer " + oidc_token},
+        json={"jobId": os.environ["JOB_ID"]},
         timeout=45,
     )
     response.raise_for_status()
@@ -76,6 +88,7 @@ def upload_video(path: Path, access_token: str, title: str, description: str, pu
                 },
                 data=chunk,
                 timeout=(60, 300),
+                allow_redirects=False,
             )
             if response.status_code in (200, 201):
                 result = response.json()
