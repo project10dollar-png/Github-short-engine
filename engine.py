@@ -172,7 +172,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="HTTPS direct video URL or YouTube video URL")
-    parser.add_argument("--mode", default="four_shorts", choices=["single_short", "video_only", "four_shorts", "video_and_shorts"])
+    parser.add_argument("--mode", default="four_shorts", choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
@@ -190,6 +190,9 @@ def main():
     duration = media_duration(source)
     if duration < 15:
         raise SystemExit("Source video is shorter than 15 seconds")
+    if args.mode == "auto_short":
+        args.mode = "single_short" if duration <= 120 else "four_shorts"
+        print(f"Automatic mode: {duration:.1f}s source -> {args.mode}", flush=True)
 
     # Keep a clean copy of the original for full-video publishing when requested.
     if args.mode in ("video_only", "video_and_shorts"):
@@ -211,7 +214,7 @@ def main():
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
              "-b:a", "128k", "-movflags", "+faststart", str(target)])
         (output_dir / "highlight-report.json").write_text(
-            json.dumps({"mode": args.mode, "highlights": []}, ensure_ascii=False, indent=2),
+            json.dumps({"mode": args.mode, "requested_mode": "auto_short", "highlights": []}, ensure_ascii=False, indent=2),
             encoding="utf-8"
         )
         source.unlink(missing_ok=True)
@@ -239,7 +242,7 @@ def main():
         })
 
     (output_dir / "highlight-report.json").write_text(
-        json.dumps({"language": language, "model": args.model, "highlights": report},
+        json.dumps({"mode": args.mode, "language": language, "model": args.model, "highlights": report},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
     source.unlink(missing_ok=True)
