@@ -106,6 +106,30 @@ def upload_video(path: Path, access_token: str, title: str, description: str, pu
     raise RuntimeError(f"YouTube upload did not complete for {path.name}.")
 
 
+def cleanup_r2_source():
+    """Delete the private R2 source only after all four YouTube uploads are scheduled."""
+    worker = os.environ["WORKER_URL"].rstrip("/")
+    request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    audience = "project10dollar-video-bridge"
+    separator = "&" if "?" in request_url else "?"
+    oidc_response = requests.get(
+        request_url + separator + urlencode({"audience": audience}),
+        headers={"Authorization": "Bearer " + request_token},
+        timeout=30,
+    )
+    oidc_response.raise_for_status()
+    oidc_token = oidc_response.json()["value"]
+    response = requests.post(
+        worker + "/api/shorts/complete",
+        headers={"Authorization": "Bearer " + oidc_token},
+        json={"jobId": os.environ["JOB_ID"]},
+        timeout=45,
+    )
+    response.raise_for_status()
+    print("R2 source object deleted after successful Shorts scheduling.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", default="output")
@@ -148,6 +172,11 @@ def main():
         time.sleep(2)
 
     print("All four Shorts were uploaded and scheduled one hour apart.", flush=True)
+    try:
+        cleanup_r2_source()
+    except Exception as exc:
+        # Do not undo a successful YouTube publication; the R2 lifecycle rule is the fallback.
+        print(f"WARNING: immediate R2 cleanup failed; lifecycle cleanup will remove it within 24h: {exc}", flush=True)
 
 
 if __name__ == "__main__":
