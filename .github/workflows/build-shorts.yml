@@ -13,6 +13,16 @@ on:
         required: false
         default: "auto"
         type: string
+      publish_mode:
+        description: Publication mode: single_short, video_only, four_shorts, video_and_shorts
+        required: true
+        default: "four_shorts"
+        type: choice
+        options:
+          - single_short
+          - video_only
+          - four_shorts
+          - video_and_shorts
       clip_duration:
         description: Duration target for each Short (15–180 seconds)
         required: true
@@ -64,16 +74,18 @@ jobs:
         env:
           SOURCE_URL: ${{ inputs.source_url }}
           DURATION: ${{ inputs.clip_duration }}
+          PUBLISH_MODE: ${{ inputs.publish_mode }}
         run: |
-          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --model base
+          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --mode "$PUBLISH_MODE" --model base
       - name: Upload Shorts to the connected YouTube channel; remove R2 source after all four are scheduled
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
           SOURCE_TITLE: ${{ inputs.source_title }}
           TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
+          PUBLISH_MODE: ${{ inputs.publish_mode }}
         run: |
-          python publish.py --directory output --title "$SOURCE_TITLE"
+          python publish.py --directory output --title "$SOURCE_TITLE" --mode "$PUBLISH_MODE"
       - name: Keep rendered files as a backup artifact
         if: always()
         uses: actions/upload-artifact@v4
