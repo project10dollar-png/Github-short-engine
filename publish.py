@@ -274,7 +274,7 @@ def main():
     parser.add_argument("--directory", default="output")
     parser.add_argument("--title", default="Video Bridge")
     parser.add_argument("--mode", default=os.environ.get("PUBLISH_MODE", "four_shorts"),
-                        choices=["single_short", "video_only", "four_shorts", "video_and_shorts"])
+                        choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     args = parser.parse_args()
     directory, mode = Path(args.directory), args.mode
     access_token, channel_id, facebook, tiktok = get_authorization()
@@ -297,6 +297,11 @@ def main():
     report_path = directory / "highlight-report.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
     highlights = report.get("highlights", [])
+    if mode == "auto_short":
+        mode = report.get("mode")
+        if mode not in ("single_short", "four_shorts"):
+            raise SystemExit("Engine did not report a valid automatic publishing mode.")
+        print(f"Automatic publishing resolved to: {mode}", flush=True)
 
     if mode in ("video_only", "video_and_shorts"):
         originals = sorted(directory.glob("full-video.*"))
