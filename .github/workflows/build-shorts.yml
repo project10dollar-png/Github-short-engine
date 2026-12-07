@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       source_url:
-        description: HTTPS direct video URL; Video Bridge passes a temporary private R2 download URL
+        description: HTTPS direct video URL or YouTube video/channel URL
         required: true
         type: string
       starts_seconds:
@@ -83,7 +83,6 @@ jobs:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
           SOURCE_TITLE: ${{ inputs.source_title }}
-          TIKTOK_PRIVACY_LEVEL: ${{ vars.TIKTOK_PRIVACY_LEVEL || 'SELF_ONLY' }}
           PUBLISH_MODE: ${{ inputs.publish_mode }}
         run: |
           python publish.py --directory output --title "$SOURCE_TITLE" --mode "$PUBLISH_MODE"
