@@ -32,7 +32,7 @@ def download_source(url: str) -> Path:
     is_youtube = host == "youtu.be" or host.endswith("youtube.com") or host.endswith("youtube-nocookie.com")
     if is_youtube:
         run([
-            "python", "-m", "yt_dlp", "--no-playlist", "--max-filesize", "2G",
+            "python", "-m", "yt_dlp", "--no-playlist", "--max-filesize", "8G",
             "--merge-output-format", "mp4", "-f", "bv*+ba/b",
             "-o", "source-video.%(ext)s", url
         ], quiet=True)
@@ -50,8 +50,8 @@ def download_source(url: str) -> Path:
             for chunk in response.iter_content(1024 * 1024):
                 if chunk:
                     total += len(chunk)
-                    if total > 2 * 1024 * 1024 * 1024:
-                        raise SystemExit("Source exceeds the 2 GiB safety limit")
+                    if total > 8 * 1024 * 1024 * 1024:
+                        raise SystemExit("Source exceeds the 8 GiB GitHub runner safety limit")
                     output.write(chunk)
     if total == 0:
         raise SystemExit("Downloaded source file is empty")
