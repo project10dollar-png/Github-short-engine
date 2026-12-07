@@ -14,11 +14,12 @@ on:
         default: "auto"
         type: string
       publish_mode:
-        description: Publication mode: single_short, video_only, four_shorts, video_and_shorts
+        description: auto_short keeps videos up to 2 minutes intact; longer sources become four Shorts
         required: true
-        default: "four_shorts"
+        default: "auto_short"
         type: choice
         options:
+          - auto_short
           - single_short
           - video_only
           - four_shorts
