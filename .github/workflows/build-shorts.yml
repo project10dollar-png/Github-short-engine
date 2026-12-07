@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_url:
-        description: Temporary HTTPS URL for a video you own or are authorized to process
+        description: HTTPS YouTube video URL or direct video URL you own or are authorized to process
         required: true
         type: string
       starts_seconds:
