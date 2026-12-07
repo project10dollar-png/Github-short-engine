@@ -1,0 +1,25 @@
+name: Validate publishing adapters
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "publish.py"
+      - ".github/workflows/validate-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile publishing adapters
+        run: python -m py_compile publish.py
+      - name: Check Python syntax
+        run: python -m compileall -q .
