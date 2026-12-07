@@ -30,7 +30,7 @@ def run(cmd, *, quiet=False):
 
 def download_source(url: str) -> Path:
     host = (urlparse(url).hostname or "").lower()
-    is_youtube = host == "youtu.be" or host.endswith("youtube.com") or host.endswith("youtube-nocookie.com")
+    is_youtube = (host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com") or host == "youtube-nocookie.com" or host.endswith(".youtube-nocookie.com"))
     if is_youtube:
         run([
             "python", "-m", "yt_dlp", "--no-playlist", "--max-filesize", "8G",
