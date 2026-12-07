@@ -75,7 +75,7 @@ def transcribe(source: Path, model_name: str):
     )
     rows = []
     for seg in segments:
-        text = re.sub(r"\\s+", " ", seg.text).strip()
+        text = re.sub(r"\s+", " ", seg.text).strip()
         if text:
             rows.append({"start": float(seg.start), "end": float(seg.end), "text": text})
     print(f"Transcribed language: {info.language}; segments: {len(rows)}", flush=True)
@@ -85,7 +85,7 @@ def transcribe(source: Path, model_name: str):
 
 
 def score_text(text: str, language: str) -> float:
-    words = re.findall(r"[^\\W_]+", text.lower(), flags=re.UNICODE)
+    words = re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
     if not words:
         return 0.0
     score = min(len(words), 110) * 0.12
@@ -93,7 +93,7 @@ def score_text(text: str, language: str) -> float:
     score += min(sum(1 for w in words if w not in FILLERS), 80) * 0.035
     score += min(text.count("?"), 2) * 1.5
     score += min(text.count("!"), 3) * 0.9
-    score += min(len(re.findall(r"\\d+", text)), 4) * 0.7
+    score += min(len(re.findall(r"\d+", text)), 4) * 0.7
     lang = "id" if language.startswith("id") else "en"
     score += sum(1.25 for term in HOOK_TERMS[lang] if term in words)
     # A complete, reasonably dense thought is preferred to a fragment.
@@ -121,7 +121,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
         end = min(duration, start + clip_duration)
         chosen = [s for s in segments if s["end"] > start and s["start"] < end]
         text = " ".join(s["text"] for s in chosen)
-        words = len(re.findall(r"[^\\W_]+", text, flags=re.UNICODE))
+        words = len(re.findall(r"[^\W_]+", text, flags=re.UNICODE))
         if words < 8:
             continue
         speech_seconds = sum(max(0.0, min(end, s["end"]) - max(start, s["start"])) for s in chosen)
@@ -154,7 +154,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
         for start in remaining:
             end = min(duration, start + clip_duration)
             text = " ".join(s["text"] for s in segments if s["end"] > start and s["start"] < end)
-            if len(re.findall(r"[^\\W_]+", text, flags=re.UNICODE)) >= 8:
+            if len(re.findall(r"[^\W_]+", text, flags=re.UNICODE)) >= 8:
                 selected.append({"start": start, "end": end,
                                  "score": score_text(text, language), "text": text,
                                  "words": len(text.split())})
