@@ -160,6 +160,12 @@ def main():
     report_path = directory / "highlight-report.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
     highlights = report.get("highlights", [])
+    if mode == "auto_short":
+        mode = report.get("mode")
+        if mode not in ("single_short", "four_shorts"):
+            raise SystemExit("Engine did not report a valid automatic publishing mode.")
+        print(f"Automatic publishing resolved to: {mode}", flush=True)
+
     short_files = []
     if mode == "single_short":
         one = directory / "single-short.mp4"
@@ -171,12 +177,6 @@ def main():
         expected_count = int(report.get("shorts_count", len(highlights) or 4))
         if len(short_files) != expected_count:
             raise SystemExit(f"Expected {expected_count} rendered Shorts, found {len(short_files)}.")
-
-    if mode == "auto_short":
-        mode = report.get("mode")
-        if mode not in ("single_short", "four_shorts"):
-            raise SystemExit("Engine did not report a valid automatic publishing mode.")
-        print(f"Automatic publishing resolved to: {mode}", flush=True)
 
     if mode in ("video_only", "video_and_shorts"):
         originals = sorted(directory.glob("full-video.*"))
