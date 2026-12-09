@@ -29,7 +29,7 @@ The Cloudflare Video Bridge supports:
 - Uploading a local video file to the private R2 bucket.
 - Pasting a YouTube video URL or direct HTTPS video URL.
 - AI highlight selection, rendering, and YouTube-only publishing.
-- Hourly scheduling for the four Shorts.
+- Hourly scheduling for the selected number of Shorts.
 - Automatic R2 source cleanup after successful scheduling; failed uploads remain subject to the 24-hour lifecycle cleanup.
 
 ## Cost and limits
