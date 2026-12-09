@@ -1,4 +1,4 @@
-name: Build four Shorts
+name: Build Shorts
 run-name: Video Bridge ${{ inputs.job_id }}
 
 on:
@@ -14,7 +14,7 @@ on:
         default: "auto"
         type: string
       publish_mode:
-        description: auto_short keeps videos up to 2 minutes intact; longer sources become four Shorts
+        description: auto_short keeps videos up to 2 minutes intact; longer sources become the selected number of Shorts
         required: true
         default: "auto_short"
         type: choice
@@ -28,6 +28,11 @@ on:
         description: Duration target for each Short (15–180 seconds)
         required: true
         default: "45"
+        type: string
+      shorts_count:
+        description: Number of Shorts to create (1–20)
+        required: true
+        default: "4"
         type: string
       job_id:
         description: Unique Video Bridge job identifier
@@ -71,14 +76,15 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Select highlights with Whisper AI and render four Shorts
+      - name: Select highlights with Whisper AI and render the requested number of Shorts
         env:
           SOURCE_URL: ${{ inputs.source_url }}
           DURATION: ${{ inputs.clip_duration }}
+          SHORTS_COUNT: ${{ inputs.shorts_count }}
           PUBLISH_MODE: ${{ inputs.publish_mode }}
         run: |
-          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --mode "$PUBLISH_MODE" --model base
-      - name: Upload Shorts to the connected YouTube channel; remove R2 source after all four are scheduled
+          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --mode "$PUBLISH_MODE" --model base
+      - name: Upload the requested Shorts to the connected YouTube channel; remove R2 source after all are scheduled
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
@@ -90,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: four-shorts
+          name: video-bridge-shorts
           path: |
             output/*.mp4
             output/highlight-report.json
