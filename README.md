@@ -6,17 +6,18 @@ Free, open-source video processing workflow for Project10dollar Video Bridge.
 - Accepts a YouTube video URL (watch, youtu.be share link) or an authorized HTTPS video URL.
 - Downloads the source in GitHub Actions with yt-dlp for YouTube links.
 - Runs faster-whisper (base, CPU/int8) locally to transcribe speech with timestamps.
-- Scores transcript windows for coherent, engaging passages and selects four diverse highlights.
+- Scores transcript windows for coherent, engaging passages and selects the requested number of diverse highlights (1–20).
 - Uses FFmpeg to render vertical 9:16 H.264/AAC Shorts.
 - Publishes only to the connected YouTube channel, with Shorts scheduled one hour apart.
 - Saves a highlight-report.json with timestamps, selection scores, language, and transcript excerpts.
 
 ## Run
-1. Open Actions → Build four Shorts → Run workflow.
+1. Open Actions → Build Shorts → Run workflow.
 2. Enter a YouTube video URL or temporary HTTPS video URL.
-3. Choose a target clip duration (15–180 seconds).
-4. The engine selects highlights automatically; no manual timestamps are needed.
-5. The workflow publishes to the authorized YouTube channel and retains a four-shorts artifact for 3 days.
+3. Choose the number of Shorts to create (1–20; default 4).
+4. Choose a target clip duration (15–180 seconds).
+5. The engine selects the requested highlights automatically; no manual timestamps are needed.
+6. The workflow publishes to the authorized YouTube channel and retains a Shorts artifact for 3 days.
 
 ## AI selection
 Whisper performs speech recognition; a lightweight local scoring algorithm evaluates transcript density, vocabulary variety, complete-thought length, questions, emphasis, numbers, and Indonesian/English hook phrases. No paid AI API is required.
