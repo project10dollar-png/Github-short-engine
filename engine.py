@@ -132,7 +132,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
         candidates.append({"start": start, "end": end, "score": score, "text": text, "words": words})
 
     if not candidates:
-        raise SystemExit("Not enough clear speech to select four meaningful Shorts.")
+        raise SystemExit(f"Not enough clear speech to select {shorts_count} Shorts.")
 
     selected = []
     # Greedy diversity: do not select clips that substantially overlap.
@@ -162,7 +162,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
             if len(selected) == shorts_count:
                 break
 
-    if len(selected) < 4:
+    if len(selected) < shorts_count:
         raise SystemExit(f"Only {len(selected)} usable speech highlights found; requested {shorts_count}. Reduce the Shorts count or use a longer source video.")
 
     selected.sort(key=lambda c: c["start"])
@@ -210,7 +210,7 @@ def main():
 
     if args.mode == "single_short":
         if duration > 180:
-            raise SystemExit("A single YouTube Short must be 180 seconds or shorter. Choose four Shorts or full video.")
+            raise SystemExit("A single YouTube Short must be 180 seconds or shorter. Choose multiple Shorts or full video.")
         target = output_dir / "single-short.mp4"
         video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
         run(["ffmpeg", "-hide_banner", "-y", "-i", str(source), "-t", "180", "-vf", video_filter,
@@ -221,7 +221,7 @@ def main():
             encoding="utf-8"
         )
         source.unlink(missing_ok=True)
-        print("Created one complete vertical Short; skipped four-highlight splitting.", flush=True)
+        print("Created one complete vertical Short; skipped multi-highlight splitting.", flush=True)
         return
 
     segments, language = transcribe(source, args.model)
@@ -249,7 +249,7 @@ def main():
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
     source.unlink(missing_ok=True)
-    print("Created four AI-selected vertical clips and highlight-report.json", flush=True)
+    print(f"Created {len(report)} AI-selected vertical clips and highlight-report.json", flush=True)
 
 
 if __name__ == "__main__":
