@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create four transcript-selected vertical Shorts using local open-source speech recognition."""
+"""Create a user-selected number of transcript-selected vertical Shorts using local open-source speech recognition."""
 import argparse
 import json
 import re
@@ -105,7 +105,7 @@ def score_text(text: str, language: str) -> float:
     return score
 
 
-def choose_highlights(segments, duration: float, clip_duration: int, language: str):
+def choose_highlights(segments, duration: float, clip_duration: int, language: str, shorts_count: int):
     # Candidate starts come from speech, not fixed/random timestamps.
     step = max(4.0, min(10.0, clip_duration / 5))
     latest = max(0.0, duration - min(clip_duration, duration))
@@ -136,7 +136,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
 
     selected = []
     # Greedy diversity: do not select clips that substantially overlap.
-    while candidates and len(selected) < 4:
+    while candidates and len(selected) < shorts_count:
         candidates.sort(key=lambda c: c["score"], reverse=True)
         best = candidates.pop(0)
         selected.append(best)
@@ -148,7 +148,7 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
 
     # For very short recordings, fill remaining slots with the best distinct starts;
     # overlapping clips are clearly marked in the selection report.
-    if len(selected) < 4:
+    if len(selected) < shorts_count:
         remaining = sorted(
             [c for c in starts if all(abs(c - s["start"]) >= 3 for s in selected)]
         )
@@ -159,11 +159,11 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
                 selected.append({"start": start, "end": end,
                                  "score": score_text(text, language), "text": text,
                                  "words": len(text.split())})
-            if len(selected) == 4:
+            if len(selected) == shorts_count:
                 break
 
     if len(selected) < 4:
-        raise SystemExit(f"Only {len(selected)} usable speech highlights found; need four.")
+        raise SystemExit(f"Only {len(selected)} usable speech highlights found; requested {shorts_count}. Reduce the Shorts count or use a longer source video.")
 
     selected.sort(key=lambda c: c["start"])
     return selected
@@ -175,6 +175,7 @@ def main():
     parser.add_argument("--mode", default="four_shorts", choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
+    parser.add_argument("--shorts-count", type=int, default=4, help="Number of AI-selected Shorts to create (1–20)")
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
     parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
     args = parser.parse_args()
@@ -183,6 +184,8 @@ def main():
         raise SystemExit("Only HTTPS source URLs are accepted")
     if not 15 <= args.duration <= 180:
         raise SystemExit("Duration must be between 15 and 180 seconds")
+    if not 1 <= args.shorts_count <= 20:
+        raise SystemExit("Shorts count must be between 1 and 20")
 
     output_dir = Path(args.out)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -222,7 +225,7 @@ def main():
         return
 
     segments, language = transcribe(source, args.model)
-    highlights = choose_highlights(segments, duration, args.duration, language)
+    highlights = choose_highlights(segments, duration, args.duration, language, args.shorts_count)
     report = []
     video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
     for index, item in enumerate(highlights, 1):
@@ -242,7 +245,7 @@ def main():
         })
 
     (output_dir / "highlight-report.json").write_text(
-        json.dumps({"mode": args.mode, "language": language, "model": args.model, "highlights": report},
+        json.dumps({"mode": args.mode, "language": language, "model": args.model, "shorts_count": len(report), "highlights": report},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
     source.unlink(missing_ok=True)
