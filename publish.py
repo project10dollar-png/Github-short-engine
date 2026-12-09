@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the four rendered Shorts to the user's connected YouTube channel."""
+"""Publish the requested rendered Shorts to the user's connected YouTube channel."""
 import argparse
 import json
 import os
@@ -157,6 +157,9 @@ def main():
 
     base_time = datetime.now(timezone.utc) + timedelta(hours=1)
     publish_at = base_time.isoformat(timespec="seconds").replace("+00:00", "Z")
+    report_path = directory / "highlight-report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    highlights = report.get("highlights", [])
     short_files = []
     if mode == "single_short":
         one = directory / "single-short.mp4"
@@ -164,14 +167,11 @@ def main():
             raise SystemExit("Missing single-short.mp4.")
         short_files = [one]
     elif mode in ("four_shorts", "video_and_shorts"):
-        short_files = [directory / f"short-{n}.mp4" for n in range(1, 5)]
-        missing = [str(path) for path in short_files if not path.is_file()]
-        if missing:
-            raise SystemExit("Missing rendered Shorts: " + ", ".join(missing))
+        short_files = sorted(directory.glob("short-*.mp4"), key=lambda path: int(path.stem.split("-")[-1]))
+        expected_count = int(report.get("shorts_count", len(highlights) or 4))
+        if len(short_files) != expected_count:
+            raise SystemExit(f"Expected {expected_count} rendered Shorts, found {len(short_files)}.")
 
-    report_path = directory / "highlight-report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
-    highlights = report.get("highlights", [])
     if mode == "auto_short":
         mode = report.get("mode")
         if mode not in ("single_short", "four_shorts"):
