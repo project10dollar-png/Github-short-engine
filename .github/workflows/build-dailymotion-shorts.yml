@@ -1,0 +1,96 @@
+name: Build Dailymotion Shorts
+run-name: Mea Cvlpa Dailymotion ${{ inputs.job_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: HTTPS source video URL (temporary private URL from Worker)
+        required: true
+        type: string
+      shorts_count:
+        description: Number of AI highlights (1–20)
+        required: true
+        default: "4"
+        type: string
+      clip_duration:
+        description: Target clip duration in seconds (15–180)
+        required: true
+        default: "45"
+        type: string
+      aspect_ratio:
+        description: Output format
+        required: true
+        default: "9:16"
+        type: choice
+        options:
+          - "9:16"
+          - "16:9"
+      job_id:
+        description: Unique Dailymotion job ID
+        required: true
+        type: string
+      worker_url:
+        description: Dailymotion Worker callback base URL
+        required: true
+        type: string
+      source_title:
+        description: Video title
+        required: false
+        default: "Mea Cvlpa"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: dailymotion-short-engine-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  render-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Whisper AI highlight selection and FFmpeg rendering
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          DURATION: ${{ inputs.clip_duration }}
+          SHORTS_COUNT: ${{ inputs.shorts_count }}
+          ASPECT_RATIO: ${{ inputs.aspect_ratio }}
+        run: |
+          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode four_shorts --model base
+      - name: Publish rendered clips to Dailymotion
+        env:
+          WORKER_URL: ${{ inputs.worker_url }}
+          JOB_ID: ${{ inputs.job_id }}
+          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+        run: |
+          python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
+      - name: Keep rendered files as a backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mea-cvlpa-dailymotion-${{ inputs.job_id }}
+          path: |
+            output/*.mp4
+            output/highlight-report.json
+          if-no-files-found: warn
+          retention-days: 3
