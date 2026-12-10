@@ -10,19 +10,17 @@ import requests
 
 API = "https://api.dailymotion.com"
 
-def worker_authorization():
-    worker = os.environ["WORKER_URL"].rstrip("/")
+def fresh_oidc():
     request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
-    audience = "mea-cvlpa-dailymotion-upload"
     sep = "&" if "?" in request_url else "?"
-    response = requests.get(
-        request_url + sep + urlencode({"audience": audience}),
-        headers={"Authorization": "Bearer " + request_token},
-        timeout=30,
-    )
+    response = requests.get(request_url + sep + urlencode({"audience": "mea-cvlpa-dailymotion-upload"}), headers={"Authorization": "Bearer " + request_token}, timeout=30)
     response.raise_for_status()
-    oidc = response.json()["value"]
+    return response.json()["value"]
+
+def worker_authorization():
+    worker = os.environ["WORKER_URL"].rstrip("/")
+    oidc = fresh_oidc()
     result = requests.post(
         worker + "/api/actions/authorize",
         headers={"Authorization": "Bearer " + oidc},
@@ -95,7 +93,7 @@ def main():
         upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight")
     complete = requests.post(
         os.environ["WORKER_URL"].rstrip("/") + "/api/actions/complete",
-        headers={"Authorization": "Bearer " + oidc_token},
+        headers={"Authorization": "Bearer " + fresh_oidc()},
         json={"jobId": os.environ["JOB_ID"]},
         timeout=45,
     )
