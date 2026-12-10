@@ -82,6 +82,19 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
+      - name: Report workflow failure to Dailymotion Worker
+        if: failure()
+        env:
+          WORKER_URL: ${{ inputs.worker_url }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          python - <<'PY'
+          import os, requests
+          url=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          sep="&" if "?" in url else "?"
+          token=requests.get(url+sep+"audience=mea-cvlpa-dailymotion-upload",headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},timeout=30).json()["value"]
+          requests.post(os.environ["WORKER_URL"].rstrip("/")+"/api/actions/fail",headers={"Authorization":"Bearer "+token},json={"jobId":os.environ["JOB_ID"],"error":"GitHub Actions workflow failed; inspect the run logs."},timeout=30).raise_for_status()
+          PY
       - name: Keep rendered files as a backup artifact
         if: always()
         uses: actions/upload-artifact@v4
