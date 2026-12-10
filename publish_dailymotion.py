@@ -83,7 +83,7 @@ def main():
     if not files and (directory / "single-short.mp4").is_file():
         files = [directory / "single-short.mp4"]
     expected = int(report.get("shorts_count", len(files)))
-    if report.get("mode") != "video_only" and (not files or len(files) != expected):
+    if os.environ.get("MAKE_SHORTS", "true").lower() == "true" and (not files or len(files) != expected):
         raise SystemExit(f"Expected {expected} rendered clips, found {len(files)}.")
     token, oidc_token = worker_authorization()
     # Publish the untouched source video from R2 before publishing generated highlights.
