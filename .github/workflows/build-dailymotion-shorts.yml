@@ -40,7 +40,15 @@ on:
         default: "Mea Cvlpa"
         type: string
       is_created_for_kids:
-        description: Whether the video is made for kids (true/false)
+        description: Audience classification for the original source video
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      shorts_is_created_for_kids:
+        description: Audience classification for each generated Short
         required: true
         default: "false"
         type: choice
@@ -88,7 +96,7 @@ jobs:
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
-          IS_CREATED_FOR_KIDS: ${{ inputs.is_created_for_kids }}
+          SHORTS_IS_CREATED_FOR_KIDS: ${{ inputs.shorts_is_created_for_kids }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
       - name: Report workflow failure to Dailymotion Worker
