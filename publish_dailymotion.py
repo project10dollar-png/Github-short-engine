@@ -91,7 +91,7 @@ def main():
         if i <= len(highlights):
             excerpt = str(highlights[i-1].get("transcript_excerpt", "")).strip()
         label = "Short" if len(files) == 1 else f"Highlight {i}"
-        upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight", os.environ.get("IS_CREATED_FOR_KIDS", "false").lower() == "true")
+        upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight", os.environ.get("SHORTS_IS_CREATED_FOR_KIDS", "false").lower() == "true")
     complete = requests.post(
         os.environ["WORKER_URL"].rstrip("/") + "/api/actions/complete",
         headers={"Authorization": "Bearer " + fresh_oidc()},
