@@ -80,8 +80,6 @@ jobs:
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
       - name: Keep rendered files as a backup artifact
