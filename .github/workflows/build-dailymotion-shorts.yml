@@ -47,6 +47,21 @@ on:
         options:
           - "true"
           - "false"
+      source_description:
+        description: Original video description
+        required: false
+        default: ""
+        type: string
+      source_tags:
+        description: Original video tags
+        required: false
+        default: ""
+        type: string
+      source_channel:
+        description: Original Dailymotion category
+        required: false
+        default: "people"
+        type: string
       original_privacy:
         description: Privacy for the original full video
         required: true
@@ -106,6 +121,9 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           ORIGINAL_IS_CREATED_FOR_KIDS: ${{ inputs.is_created_for_kids }}
           ORIGINAL_PRIVACY: ${{ inputs.original_privacy }}
+          ORIGINAL_DESCRIPTION: ${{ inputs.source_description }}
+          ORIGINAL_TAGS: ${{ inputs.source_tags }}
+          ORIGINAL_CHANNEL: ${{ inputs.source_channel }}
           SHORTS_IS_CREATED_FOR_KIDS: ${{ inputs.shorts_is_created_for_kids }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
