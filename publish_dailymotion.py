@@ -33,7 +33,7 @@ def worker_authorization():
     data = result.json()
     if not data.get("accessToken"):
         raise RuntimeError("Worker did not return a Dailymotion access token.")
-    return data["accessToken"]
+    return data["accessToken"], oidc
 
 def upload_video(path: Path, access_token: str, title: str, description: str, tags: str):
     with requests.get(API + "/file/upload", headers={"Authorization": "Bearer " + access_token}, timeout=45) as r:
@@ -86,7 +86,7 @@ def main():
     expected = int(report.get("shorts_count", len(files)))
     if not files or len(files) != expected:
         raise SystemExit(f"Expected {expected} rendered clips, found {len(files)}.")
-    token = worker_authorization()
+    token, oidc_token = worker_authorization()
     for i, path in enumerate(files, 1):
         excerpt = ""
         if i <= len(highlights):
@@ -95,7 +95,7 @@ def main():
         upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight")
     complete = requests.post(
         os.environ["WORKER_URL"].rstrip("/") + "/api/actions/complete",
-        headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+        headers={"Authorization": "Bearer " + oidc_token},
         json={"jobId": os.environ["JOB_ID"]},
         timeout=45,
     )
