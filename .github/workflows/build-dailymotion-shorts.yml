@@ -47,6 +47,14 @@ on:
         options:
           - "true"
           - "false"
+      original_privacy:
+        description: Privacy for the original full video
+        required: true
+        default: "public"
+        type: choice
+        options:
+          - "public"
+          - "private"
       shorts_is_created_for_kids:
         description: Audience classification for each generated Short
         required: true
@@ -91,11 +99,13 @@ jobs:
           SHORTS_COUNT: ${{ inputs.shorts_count }}
           ASPECT_RATIO: ${{ inputs.aspect_ratio }}
         run: |
-          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode four_shorts --model base
+          python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode video_and_shorts --model base
       - name: Publish rendered clips to Dailymotion
         env:
           WORKER_URL: ${{ inputs.worker_url }}
           JOB_ID: ${{ inputs.job_id }}
+          ORIGINAL_IS_CREATED_FOR_KIDS: ${{ inputs.is_created_for_kids }}
+          ORIGINAL_PRIVACY: ${{ inputs.original_privacy }}
           SHORTS_IS_CREATED_FOR_KIDS: ${{ inputs.shorts_is_created_for_kids }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
