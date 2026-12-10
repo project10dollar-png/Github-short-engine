@@ -33,7 +33,7 @@ def worker_authorization():
         raise RuntimeError("Worker did not return a Dailymotion access token.")
     return data["accessToken"], oidc
 
-def upload_video(path: Path, access_token: str, title: str, description: str, tags: str, is_created_for_kids: bool, private: bool = False):
+def upload_video(path: Path, access_token: str, title: str, description: str, tags: str, is_created_for_kids: bool, private: bool = False, channel: str = "people"):
     with requests.get(API + "/file/upload", headers={"Authorization": "Bearer " + access_token}, timeout=45) as r:
         r.raise_for_status()
         upload_url = r.json().get("upload_url")
@@ -51,7 +51,7 @@ def upload_video(path: Path, access_token: str, title: str, description: str, ta
         "title": title[:100],
         "description": description[:5000],
         "tags": tags[:1000],
-        "channel": "people",
+        "channel": channel,
         "private": "true" if private else "false",
         "published": "true",
         "is_created_for_kids": "true" if is_created_for_kids else "false",
@@ -91,7 +91,7 @@ def main():
     if originals:
         original_kids = os.environ.get("ORIGINAL_IS_CREATED_FOR_KIDS", "false").lower() == "true"
         original_private = os.environ.get("ORIGINAL_PRIVACY", "public").lower() == "private"
-        upload_video(originals[0], token, args.title, "Original full-length video.", "video,original", original_kids, original_private)
+        upload_video(originals[0], token, args.title, os.environ.get("ORIGINAL_DESCRIPTION", "Original full-length video."), os.environ.get("ORIGINAL_TAGS", "video,original"), original_kids, original_private, os.environ.get("ORIGINAL_CHANNEL", "people"))
     for i, path in enumerate(files, 1):
         excerpt = ""
         if i <= len(highlights):
