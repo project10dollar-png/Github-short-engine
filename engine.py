@@ -175,6 +175,7 @@ def main():
     parser.add_argument("--mode", default="four_shorts", choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
+    parser.add_argument("--aspect-ratio", choices=["9:16", "16:9"], default="9:16", help="Output frame aspect ratio")
     parser.add_argument("--shorts-count", type=int, default=4, help="Number of AI-selected Shorts to create (1–20)")
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
     parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
@@ -212,7 +213,7 @@ def main():
         if duration > 180:
             raise SystemExit("A single YouTube Short must be 180 seconds or shorter. Choose multiple Shorts or full video.")
         target = output_dir / "single-short.mp4"
-        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+        video_filter = ("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" if args.aspect_ratio == "9:16" else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080")
         run(["ffmpeg", "-hide_banner", "-y", "-i", str(source), "-t", "180", "-vf", video_filter,
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
              "-b:a", "128k", "-movflags", "+faststart", str(target)])
@@ -221,7 +222,7 @@ def main():
             encoding="utf-8"
         )
         source.unlink(missing_ok=True)
-        print("Created one complete vertical Short; skipped multi-highlight splitting.", flush=True)
+        print(f"Created one complete {args.aspect_ratio} video; skipped multi-highlight splitting.", flush=True)
         return
 
     segments, language = transcribe(source, args.model)
