@@ -15,6 +15,7 @@ API = "https://www.googleapis.com/upload/youtube/v3/videos"
 
 
 def get_authorization():
+    """Retrieve an upload token for every channel explicitly selected for this job."""
     worker = os.environ["WORKER_URL"].rstrip("/")
     request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
@@ -31,14 +32,17 @@ def get_authorization():
         worker + "/api/shorts/authorize",
         headers={"Authorization": "Bearer " + oidc_token},
         json={"jobId": os.environ["JOB_ID"]},
-        timeout=45,
+        timeout=90,
     )
     response.raise_for_status()
     data = response.json()
-    if not data.get("accessToken") or not data.get("channelId"):
-        raise RuntimeError("Video Bridge did not return a valid YouTube authorization.")
-    return data["accessToken"], data["channelId"]
-
+    channels = data.get("channels") or ([data] if data.get("accessToken") and data.get("channelId") else [])
+    if not channels:
+        raise RuntimeError("Video Bridge did not return any selected YouTube authorizations.")
+    for channel in channels:
+        if not channel.get("accessToken") or not channel.get("channelId"):
+            raise RuntimeError("Video Bridge returned an invalid YouTube authorization.")
+    return channels
 
 def upload_video(path: Path, access_token: str, title: str, description: str, publish_at: str):
     size = path.stat().st_size
@@ -152,8 +156,8 @@ def main():
                         choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
     args = parser.parse_args()
     directory, mode = Path(args.directory), args.mode
-    access_token, channel_id = get_authorization()
-    print(f"Authorized YouTube channel: {channel_id}", flush=True)
+    authorizations = get_authorization()
+    print(f"Authorized {len(authorizations)} selected YouTube channel(s).", flush=True)
 
     base_time = datetime.now(timezone.utc) + timedelta(hours=1)
     publish_at = base_time.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -178,29 +182,33 @@ def main():
         if len(short_files) != expected_count:
             raise SystemExit(f"Expected {expected_count} rendered Shorts, found {len(short_files)}.")
 
-    if mode in ("video_only", "video_and_shorts"):
-        originals = sorted(directory.glob("full-video.*"))
-        if not originals:
-            raise SystemExit("Missing original full-video file.")
-        video_id = upload_video(originals[0], access_token, args.title[:95],
-                                "Video lengkap.\n\nDipublikasikan melalui Project10dollar Video Bridge.", publish_at)
-        if not video_id:
-            raise RuntimeError("YouTube returned no video ID for the full video.")
-        print(f"FULL_VIDEO_ID={video_id} PUBLISH_AT={publish_at}", flush=True)
+    for authorization in authorizations:
+        access_token = authorization["accessToken"]
+        channel_id = authorization["channelId"]
+        print(f"Publishing to selected channel: {channel_id}", flush=True)
+        if mode in ("video_only", "video_and_shorts"):
+            originals = sorted(directory.glob("full-video.*"))
+            if not originals:
+                raise SystemExit("Missing original full-video file.")
+            video_id = upload_video(originals[0], access_token, args.title[:95],
+                                    "Video lengkap.\n\nDipublikasikan melalui Project10dollar Video Bridge.", publish_at)
+            if not video_id:
+                raise RuntimeError("YouTube returned no video ID for the full video.")
+            print(f"FULL_VIDEO_ID={video_id} PUBLISH_AT={publish_at}", flush=True)
 
-    schedule = [base_time + timedelta(hours=i) for i in range(len(short_files))]
-    for index, path in enumerate(short_files, 1):
-        slot = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
-        excerpt = ""
-        if mode in ("four_shorts", "video_and_shorts") and index <= len(highlights):
-            excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip()
-        label = "Short" if mode == "single_short" else f"Highlight {index}"
-        video_id = upload_video(path, access_token, f"{args.title} | {label} #Shorts",
-                                (excerpt[:1200] + "\n\n" if excerpt else "") + "#Shorts", slot)
-        if not video_id:
-            raise RuntimeError(f"YouTube returned no video ID for {path.name}.")
-        print(f"SHORT_{index}_VIDEO_ID={video_id} PUBLISH_AT={slot}", flush=True)
-        time.sleep(2)
+        schedule = [base_time + timedelta(hours=i) for i in range(len(short_files))]
+        for index, path in enumerate(short_files, 1):
+            slot = schedule[index - 1].isoformat(timespec="seconds").replace("+00:00", "Z")
+            excerpt = ""
+            if mode in ("four_shorts", "video_and_shorts") and index <= len(highlights):
+                excerpt = str(highlights[index - 1].get("transcript_excerpt", "")).strip()
+            label = "Short" if mode == "single_short" else f"Highlight {index}"
+            video_id = upload_video(path, access_token, f"{args.title} | {label} #Shorts",
+                                    (excerpt[:1200] + "\n\n" if excerpt else "") + "#Shorts", slot)
+            if not video_id:
+                raise RuntimeError(f"YouTube returned no video ID for {path.name}.")
+            print(f"SHORT_{index}_VIDEO_ID={video_id} PUBLISH_AT={slot}", flush=True)
+            time.sleep(2)
 
     print(f"Publishing mode completed: {mode}", flush=True)
     try:
