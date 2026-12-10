@@ -138,6 +138,7 @@ jobs:
           ORIGINAL_TAGS: ${{ inputs.source_tags }}
           ORIGINAL_CHANNEL: ${{ inputs.source_channel }}
           SHORTS_IS_CREATED_FOR_KIDS: ${{ inputs.shorts_is_created_for_kids }}
+          MAKE_SHORTS: ${{ inputs.make_shorts }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
       - name: Report workflow failure to Dailymotion Worker
