@@ -33,7 +33,7 @@ def worker_authorization():
         raise RuntimeError("Worker did not return a Dailymotion access token.")
     return data["accessToken"], oidc
 
-def upload_video(path: Path, access_token: str, title: str, description: str, tags: str, is_created_for_kids: bool):
+def upload_video(path: Path, access_token: str, title: str, description: str, tags: str, is_created_for_kids: bool, private: bool = False):
     with requests.get(API + "/file/upload", headers={"Authorization": "Bearer " + access_token}, timeout=45) as r:
         r.raise_for_status()
         upload_url = r.json().get("upload_url")
@@ -52,7 +52,7 @@ def upload_video(path: Path, access_token: str, title: str, description: str, ta
         "description": description[:5000],
         "tags": tags[:1000],
         "channel": "people",
-        "private": "false",
+        "private": "true" if private else "false",
         "published": "true",
         "is_created_for_kids": "true" if is_created_for_kids else "false",
     }
@@ -86,6 +86,12 @@ def main():
     if not files or len(files) != expected:
         raise SystemExit(f"Expected {expected} rendered clips, found {len(files)}.")
     token, oidc_token = worker_authorization()
+    # Publish the untouched source video from R2 before publishing generated highlights.
+    originals = sorted(directory.glob("full-video.*"))
+    if originals:
+        original_kids = os.environ.get("ORIGINAL_IS_CREATED_FOR_KIDS", "false").lower() == "true"
+        original_private = os.environ.get("ORIGINAL_PRIVACY", "public").lower() == "private"
+        upload_video(originals[0], token, args.title, "Original full-length video.", "video,original", original_kids, original_private)
     for i, path in enumerate(files, 1):
         excerpt = ""
         if i <= len(highlights):
@@ -100,7 +106,8 @@ def main():
     )
     if not complete.ok:
         print("WARNING: Worker completion callback failed: " + complete.text[:500], flush=True)
-    print(f"Published {len(files)} video(s) to Dailymotion.", flush=True)
+    total_published = len(files) + (1 if originals else 0)
+    print(f"Published {total_published} video(s) to Dailymotion ({1 if originals else 0} original + {len(files)} Shorts).", flush=True)
 
 if __name__ == "__main__":
     main()
