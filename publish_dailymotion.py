@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Publish Whisper/FFmpeg outputs to the Dailymotion account authorized by the Worker."""
+import argparse
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlencode
+
+import requests
+
+API = "https://api.dailymotion.com"
+
+def worker_authorization():
+    worker = os.environ["WORKER_URL"].rstrip("/")
+    request_url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+    audience = "mea-cvlpa-dailymotion-upload"
+    sep = "&" if "?" in request_url else "?"
+    response = requests.get(
+        request_url + sep + urlencode({"audience": audience}),
+        headers={"Authorization": "Bearer " + request_token},
+        timeout=30,
+    )
+    response.raise_for_status()
+    oidc = response.json()["value"]
+    result = requests.post(
+        worker + "/api/actions/authorize",
+        headers={"Authorization": "Bearer " + oidc},
+        json={"jobId": os.environ["JOB_ID"]},
+        timeout=45,
+    )
+    result.raise_for_status()
+    data = result.json()
+    if not data.get("accessToken"):
+        raise RuntimeError("Worker did not return a Dailymotion access token.")
+    return data["accessToken"]
+
+def upload_video(path: Path, access_token: str, title: str, description: str, tags: str):
+    with requests.get(API + "/file/upload", headers={"Authorization": "Bearer " + access_token}, timeout=45) as r:
+        r.raise_for_status()
+        upload_url = r.json().get("upload_url")
+    if not upload_url:
+        raise RuntimeError("Dailymotion did not return an upload URL.")
+    with path.open("rb") as stream:
+        r = requests.post(upload_url, files={"file": (path.name, stream, "video/mp4")}, timeout=(60, 900))
+        r.raise_for_status()
+        file_data = r.json()
+    file_url = file_data.get("url")
+    if not file_url:
+        raise RuntimeError("Dailymotion file upload did not return a file URL.")
+    data = {
+        "url": file_url,
+        "title": title[:100],
+        "description": description[:5000],
+        "tags": tags[:1000],
+        "channel": "people",
+        "private": "false",
+        "published": "true",
+    }
+    r = requests.post(
+        API + "/me/videos",
+        headers={"Authorization": "Bearer " + access_token},
+        data=data,
+        timeout=90,
+    )
+    r.raise_for_status()
+    result = r.json()
+    if not result.get("id"):
+        raise RuntimeError("Dailymotion did not return a video ID: " + json.dumps(result))
+    print("DAILYMOTION_VIDEO_ID=" + result["id"], flush=True)
+    print("DAILYMOTION_VIDEO_URL=https://www.dailymotion.com/video/" + result["id"], flush=True)
+    return result["id"]
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--directory", default="output")
+    parser.add_argument("--title", default="Mea Cvlpa")
+    args = parser.parse_args()
+    directory = Path(args.directory)
+    report_path = directory / "highlight-report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    highlights = report.get("highlights", [])
+    files = sorted(directory.glob("short-*.mp4"), key=lambda p: int(p.stem.split("-")[-1]))
+    if not files and (directory / "single-short.mp4").is_file():
+        files = [directory / "single-short.mp4"]
+    expected = int(report.get("shorts_count", len(files)))
+    if not files or len(files) != expected:
+        raise SystemExit(f"Expected {expected} rendered clips, found {len(files)}.")
+    token = worker_authorization()
+    for i, path in enumerate(files, 1):
+        excerpt = ""
+        if i <= len(highlights):
+            excerpt = str(highlights[i-1].get("transcript_excerpt", "")).strip()
+        label = "Short" if len(files) == 1 else f"Highlight {i}"
+        upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight")
+    complete = requests.post(
+        os.environ["WORKER_URL"].rstrip("/") + "/api/actions/complete",
+        headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+        json={"jobId": os.environ["JOB_ID"]},
+        timeout=45,
+    )
+    if not complete.ok:
+        print("WARNING: Worker completion callback failed: " + complete.text[:500], flush=True)
+    print(f"Published {len(files)} video(s) to Dailymotion.", flush=True)
+
+if __name__ == "__main__":
+    main()
