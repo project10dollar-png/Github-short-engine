@@ -228,7 +228,7 @@ def main():
     segments, language = transcribe(source, args.model)
     highlights = choose_highlights(segments, duration, args.duration, language, args.shorts_count)
     report = []
-    video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+    video_filter = ("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" if args.aspect_ratio == "9:16" else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080")
     for index, item in enumerate(highlights, 1):
         target = output_dir / f"short-{index}.mp4"
         actual_duration = min(args.duration, max(1, duration - item["start"]))
