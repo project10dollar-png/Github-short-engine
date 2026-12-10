@@ -33,7 +33,7 @@ def worker_authorization():
         raise RuntimeError("Worker did not return a Dailymotion access token.")
     return data["accessToken"], oidc
 
-def upload_video(path: Path, access_token: str, title: str, description: str, tags: str):
+def upload_video(path: Path, access_token: str, title: str, description: str, tags: str, is_created_for_kids: bool):
     with requests.get(API + "/file/upload", headers={"Authorization": "Bearer " + access_token}, timeout=45) as r:
         r.raise_for_status()
         upload_url = r.json().get("upload_url")
@@ -54,6 +54,7 @@ def upload_video(path: Path, access_token: str, title: str, description: str, ta
         "channel": "people",
         "private": "false",
         "published": "true",
+        "is_created_for_kids": "true" if is_created_for_kids else "false",
     }
     r = requests.post(
         API + "/me/videos",
@@ -90,7 +91,7 @@ def main():
         if i <= len(highlights):
             excerpt = str(highlights[i-1].get("transcript_excerpt", "")).strip()
         label = "Short" if len(files) == 1 else f"Highlight {i}"
-        upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight")
+        upload_video(path, token, f"{args.title} | {label}", excerpt, "shorts,highlight", os.environ.get("IS_CREATED_FOR_KIDS", "false").lower() == "true")
     complete = requests.post(
         os.environ["WORKER_URL"].rstrip("/") + "/api/actions/complete",
         headers={"Authorization": "Bearer " + fresh_oidc()},
