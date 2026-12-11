@@ -88,7 +88,7 @@ def main():
     token, oidc_token = worker_authorization()
     # Publish the untouched source video from R2 before publishing generated highlights.
     originals = sorted(directory.glob("full-video.*"))
-    if originals:
+    if originals and os.environ.get("INCLUDE_ORIGINAL", "true").lower() == "true":
         original_kids = os.environ.get("ORIGINAL_IS_CREATED_FOR_KIDS", "false").lower() == "true"
         original_private = os.environ.get("ORIGINAL_PRIVACY", "public").lower() == "private"
         upload_video(originals[0], token, args.title, os.environ.get("ORIGINAL_DESCRIPTION", "Original full-length video."), os.environ.get("ORIGINAL_TAGS", "video,original"), original_kids, original_private, os.environ.get("ORIGINAL_CHANNEL", "people"))
@@ -106,8 +106,9 @@ def main():
     )
     if not complete.ok:
         print("WARNING: Worker completion callback failed: " + complete.text[:500], flush=True)
-    total_published = len(files) + (1 if originals else 0)
-    print(f"Published {total_published} video(s) to Dailymotion ({1 if originals else 0} original + {len(files)} Shorts).", flush=True)
+    original_count = 1 if originals and os.environ.get("INCLUDE_ORIGINAL", "true").lower() == "true" else 0
+    total_published = len(files) + original_count
+    print(f"Published {total_published} video(s) to Dailymotion ({original_count} original + {len(files)} Shorts).", flush=True)
 
 if __name__ == "__main__":
     main()
