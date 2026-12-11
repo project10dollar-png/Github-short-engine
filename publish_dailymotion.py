@@ -86,7 +86,7 @@ def main():
     if os.environ.get("MAKE_SHORTS", "true").lower() == "true" and (not files or len(files) != expected):
         raise SystemExit(f"Expected {expected} rendered clips, found {len(files)}.")
     token, oidc_token = worker_authorization()
-    # Publish the untouched source video from R2 before publishing generated highlights.
+    # Publish the full-length output (source audio or selected English dub) before generated highlights.
     originals = sorted(directory.glob("full-video.*"))
     if originals and os.environ.get("INCLUDE_ORIGINAL", "true").lower() == "true":
         original_kids = os.environ.get("ORIGINAL_IS_CREATED_FOR_KIDS", "false").lower() == "true"
@@ -108,7 +108,7 @@ def main():
         print("WARNING: Worker completion callback failed: " + complete.text[:500], flush=True)
     original_count = 1 if originals and os.environ.get("INCLUDE_ORIGINAL", "true").lower() == "true" else 0
     total_published = len(files) + original_count
-    print(f"Published {total_published} video(s) to Dailymotion ({original_count} original + {len(files)} Shorts).", flush=True)
+    print(f"Published {total_published} video(s) to Dailymotion ({original_count} full-length + {len(files)} Shorts).", flush=True)
 
 if __name__ == "__main__":
     main()
