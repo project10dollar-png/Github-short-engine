@@ -293,6 +293,10 @@ def main():
     fallback_reason = None
     language = "unknown"
     try:
+        if args.dubbing_mode == "english":
+            print("Dubbing completed. Now starting the separate Whisper AI highlight analysis on the ENGLISH-DUBBED video.", flush=True)
+        else:
+            print("Starting Whisper AI highlight analysis on the original-language video.", flush=True)
         segments, language = transcribe(source, args.model)
         highlights = choose_highlights(segments, duration, args.duration, language, args.shorts_count)
         selection_method = "whisper_ai"
