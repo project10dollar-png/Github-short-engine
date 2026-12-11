@@ -200,7 +200,7 @@ def random_highlights(duration: float, clip_duration: int, shorts_count: int):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="HTTPS direct video URL or YouTube video URL")
-    parser.add_argument("--mode", default="four_shorts", choices=["auto_short", "single_short", "video_only", "four_shorts", "video_and_shorts"])
+    parser.add_argument("--mode", default="four_shorts", choices=["auto_short", "single_short", "video_only", "shorts_only", "four_shorts", "video_and_shorts"])
     parser.add_argument("--out", default="output")
     parser.add_argument("--duration", type=int, default=45)
     parser.add_argument("--aspect-ratio", choices=["9:16", "16:9"], default="9:16", help="Output frame aspect ratio")
