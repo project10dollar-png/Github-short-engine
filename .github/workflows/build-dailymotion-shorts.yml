@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       include_original:
-        description: Whether to publish the untouched full-length source video
+        description: Whether to publish the full-length output (source audio or English dub)
         required: true
         default: "true"
         type: choice
