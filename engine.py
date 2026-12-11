@@ -206,7 +206,8 @@ def main():
     parser.add_argument("--aspect-ratio", choices=["9:16", "16:9"], default="9:16", help="Output frame aspect ratio")
     parser.add_argument("--shorts-count", type=int, default=4, help="Number of AI-selected Shorts to create (1–20)")
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
-    parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])\n    parser.add_argument("--dubbing-mode", default="original", choices=["original", "english"], help="Keep source audio or create an English AI dub before rendering.")
+    parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
+    parser.add_argument("--dubbing-mode", default="original", choices=["original", "english"], help="Keep source audio or create an English AI dub before rendering.")
     args = parser.parse_args()
 
     if not args.url.startswith("https://"):
@@ -317,7 +318,8 @@ def main():
 
     (output_dir / "highlight-report.json").write_text(
         json.dumps({"mode": args.mode, "language": language, "model": args.model,
-                    "selection_method": selection_method, "fallback_reason": fallback_reason,\n                    "dubbing_mode": args.dubbing_mode,
+                    "selection_method": selection_method, "fallback_reason": fallback_reason,
+                    "dubbing_mode": args.dubbing_mode,
                     "shorts_count": len(report), "highlights": report},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
