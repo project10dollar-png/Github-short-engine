@@ -8,6 +8,14 @@ on:
         description: HTTPS source video URL (temporary private URL from Worker)
         required: true
         type: string
+      include_original:
+        description: Whether to publish the untouched full-length source video
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
       make_shorts:
         description: Whether to generate Shorts from the source
         required: true
@@ -121,11 +129,14 @@ jobs:
           DURATION: ${{ inputs.clip_duration }}
           SHORTS_COUNT: ${{ inputs.shorts_count }}
           MAKE_SHORTS: ${{ inputs.make_shorts }}
+          INCLUDE_ORIGINAL: ${{ inputs.include_original }}
           ASPECT_RATIO: ${{ inputs.aspect_ratio }}
         run: |
           echo "::add-mask::$SOURCE_URL"
-          if [ "$MAKE_SHORTS" = "true" ]; then
+          if [ "$MAKE_SHORTS" = "true" ] && [ "$INCLUDE_ORIGINAL" = "true" ]; then
             python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode video_and_shorts --model base
+          elif [ "$MAKE_SHORTS" = "true" ]; then
+            python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode shorts_only --model base
           else
             python engine.py --url "$SOURCE_URL" --mode video_only --model base
           fi
@@ -140,6 +151,7 @@ jobs:
           ORIGINAL_CHANNEL: ${{ inputs.source_channel }}
           SHORTS_IS_CREATED_FOR_KIDS: ${{ inputs.shorts_is_created_for_kids }}
           MAKE_SHORTS: ${{ inputs.make_shorts }}
+          INCLUDE_ORIGINAL: ${{ inputs.include_original }}
         run: |
           python publish_dailymotion.py --directory output --title "${{ inputs.source_title }}"
       - name: Report workflow failure to Dailymotion Worker
