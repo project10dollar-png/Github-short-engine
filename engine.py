@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import random
 import shutil
 import subprocess
 from pathlib import Path
@@ -169,6 +170,33 @@ def choose_highlights(segments, duration: float, clip_duration: int, language: s
     return selected
 
 
+
+def random_highlights(duration: float, clip_duration: int, shorts_count: int):
+    """Fallback cuts at random timestamps when speech recognition cannot select highlights."""
+    clip_len = min(float(clip_duration), duration)
+    latest = max(0.0, duration - clip_len)
+    rng = random.SystemRandom()
+    selected = []
+
+    # Prefer non-overlapping random cuts when the source is long enough.
+    min_gap = clip_len
+    attempts = 0
+    while len(selected) < shorts_count and attempts < shorts_count * 100:
+        attempts += 1
+        start = rng.uniform(0.0, latest) if latest > 0 else 0.0
+        if all(abs(start - item["start"]) >= min_gap for item in selected):
+            selected.append({"start": start, "end": min(duration, start + clip_len),
+                             "score": 0.0, "text": "", "words": 0})
+    # Short sources may not fit distinct non-overlapping clips; fill remaining
+    # positions randomly and allow overlap rather than failing the whole job.
+    while len(selected) < shorts_count:
+        start = rng.uniform(0.0, latest) if latest > 0 else 0.0
+        selected.append({"start": start, "end": min(duration, start + clip_len),
+                         "score": 0.0, "text": "", "words": 0})
+    selected.sort(key=lambda item: item["start"])
+    return selected
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True, help="HTTPS direct video URL or YouTube video URL")
@@ -225,8 +253,18 @@ def main():
         print(f"Created one complete {args.aspect_ratio} video; skipped multi-highlight splitting.", flush=True)
         return
 
-    segments, language = transcribe(source, args.model)
-    highlights = choose_highlights(segments, duration, args.duration, language, args.shorts_count)
+    fallback_reason = None
+    language = "unknown"
+    try:
+        segments, language = transcribe(source, args.model)
+        highlights = choose_highlights(segments, duration, args.duration, language, args.shorts_count)
+        selection_method = "whisper_ai"
+    except (Exception, SystemExit) as exc:
+        fallback_reason = str(exc) or exc.__class__.__name__
+        print(f"Whisper/highlight selection failed ({fallback_reason}); using random timestamps instead.", flush=True)
+        highlights = random_highlights(duration, args.duration, args.shorts_count)
+        selection_method = "random_fallback"
+
     report = []
     video_filter = ("scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black" if args.aspect_ratio == "9:16" else "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black")
     for index, item in enumerate(highlights, 1):
@@ -242,11 +280,14 @@ def main():
             "short": index, "start_seconds": round(item["start"], 2),
             "duration_seconds": round(actual_duration, 2),
             "selection_score": round(item["score"], 2),
+            "selection_method": selection_method,
             "transcript_excerpt": item["text"][:900]
         })
 
     (output_dir / "highlight-report.json").write_text(
-        json.dumps({"mode": args.mode, "language": language, "model": args.model, "shorts_count": len(report), "highlights": report},
+        json.dumps({"mode": args.mode, "language": language, "model": args.model,
+                    "selection_method": selection_method, "fallback_reason": fallback_reason,
+                    "shorts_count": len(report), "highlights": report},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
     source.unlink(missing_ok=True)
