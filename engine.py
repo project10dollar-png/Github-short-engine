@@ -206,7 +206,7 @@ def main():
     parser.add_argument("--aspect-ratio", choices=["9:16", "16:9"], default="9:16", help="Output frame aspect ratio")
     parser.add_argument("--shorts-count", type=int, default=4, help="Number of AI-selected Shorts to create (1–20)")
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
-    parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
+    parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])\n    parser.add_argument("--dubbing-mode", default="original", choices=["original", "english"], help="Keep source audio or create an English AI dub before rendering.")
     args = parser.parse_args()
 
     if not args.url.startswith("https://"):
@@ -226,11 +226,42 @@ def main():
         args.mode = "single_short" if duration <= 120 else "four_shorts"
         print(f"Automatic mode: {duration:.1f}s source -> {args.mode}", flush=True)
 
-    # Keep a clean copy of the original for full-video publishing when requested.
+    # Optional AI dubbing happens before the full-video copy and Shorts selection.
+    # Dublaro auto-detects the source language from its Whisper transcript.
+    if args.dubbing_mode == "english":
+        dubbed = output_dir / "dubbed-video.mp4"
+        print("Starting English AI dubbing with Dublaro (auto source-language detection)...", flush=True)
+        run([
+            "dublaro", "dub", str(source),
+            "--to", "en",
+            "--output", str(dubbed),
+            "--overwrite",
+            "--translator", "argos",
+            "--install-package",
+            "--asr", "faster-whisper",
+            "--model", args.model,
+            "--device", "cpu",
+            "--compute-type", "int8",
+            "--piper-model", "models/piper/en_US-lessac-medium.onnx",
+            "--piper-config", "models/piper/en_US-lessac-medium.onnx.json",
+            "--piper-executable", "piper",
+            "--background-mode", "ducked",
+            "--no-diarize",
+            "--no-fit-video",
+        ])
+        if not dubbed.is_file() or dubbed.stat().st_size < 1024:
+            raise SystemExit("Dublaro finished without producing a valid dubbed video.")
+        source.unlink(missing_ok=True)
+        source = dubbed
+        duration = media_duration(source)
+        print(f"English dubbed video ready: {source}", flush=True)
+
+    # The full-length upload follows the selected audio mode: source audio by default,
+    # or the English dubbed master when dubbing is enabled.
     if args.mode in ("video_only", "video_and_shorts"):
-        original = output_dir / ("full-video" + (source.suffix or ".mp4"))
+        original = output_dir / "full-video.mp4"
         shutil.copy2(source, original)
-        print(f"Prepared original full video: {original}", flush=True)
+        print(f"Prepared full-length publishing video: {original}", flush=True)
 
     if args.mode == "video_only":
         source.unlink(missing_ok=True)
@@ -246,7 +277,7 @@ def main():
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
              "-b:a", "128k", "-movflags", "+faststart", str(target)])
         (output_dir / "highlight-report.json").write_text(
-            json.dumps({"mode": args.mode, "requested_mode": "auto_short", "highlights": []}, ensure_ascii=False, indent=2),
+            json.dumps({"mode": args.mode, "requested_mode": "auto_short", "dubbing_mode": args.dubbing_mode, "highlights": []}, ensure_ascii=False, indent=2),
             encoding="utf-8"
         )
         source.unlink(missing_ok=True)
@@ -286,7 +317,7 @@ def main():
 
     (output_dir / "highlight-report.json").write_text(
         json.dumps({"mode": args.mode, "language": language, "model": args.model,
-                    "selection_method": selection_method, "fallback_reason": fallback_reason,
+                    "selection_method": selection_method, "fallback_reason": fallback_reason,\n                    "dubbing_mode": args.dubbing_mode,
                     "shorts_count": len(report), "highlights": report},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
