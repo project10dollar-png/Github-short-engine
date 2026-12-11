@@ -16,6 +16,14 @@ on:
         options:
           - "true"
           - "false"
+      dubbing_mode:
+        description: Keep original audio or dub the video into English
+        required: true
+        default: "original"
+        type: choice
+        options:
+          - "original"
+          - "english"
       make_shorts:
         description: Whether to generate Shorts from the source
         required: true
@@ -123,6 +131,13 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install optional English dubbing engine and voice
+        if: inputs.dubbing_mode == 'english'
+        run: |
+          pip install "dublaro[basic] @ git+https://github.com/dngrs-dev/dublaro.git"
+          mkdir -p models/piper
+          curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx" -o models/piper/en_US-lessac-medium.onnx
+          curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" -o models/piper/en_US-lessac-medium.onnx.json
       - name: Whisper AI highlight selection and FFmpeg rendering
         env:
           SOURCE_URL: ${{ inputs.source_url }}
@@ -130,15 +145,16 @@ jobs:
           SHORTS_COUNT: ${{ inputs.shorts_count }}
           MAKE_SHORTS: ${{ inputs.make_shorts }}
           INCLUDE_ORIGINAL: ${{ inputs.include_original }}
+          DUBBING_MODE: ${{ inputs.dubbing_mode }}
           ASPECT_RATIO: ${{ inputs.aspect_ratio }}
         run: |
           echo "::add-mask::$SOURCE_URL"
           if [ "$MAKE_SHORTS" = "true" ] && [ "$INCLUDE_ORIGINAL" = "true" ]; then
-            python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode video_and_shorts --model base
+            python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode video_and_shorts --model base --dubbing-mode "$DUBBING_MODE"
           elif [ "$MAKE_SHORTS" = "true" ]; then
-            python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode shorts_only --model base
+            python engine.py --url "$SOURCE_URL" --duration "$DURATION" --shorts-count "$SHORTS_COUNT" --aspect-ratio "$ASPECT_RATIO" --mode shorts_only --model base --dubbing-mode "$DUBBING_MODE"
           else
-            python engine.py --url "$SOURCE_URL" --mode video_only --model base
+            python engine.py --url "$SOURCE_URL" --mode video_only --model base --dubbing-mode "$DUBBING_MODE"
           fi
       - name: Publish rendered clips to Dailymotion
         env:
