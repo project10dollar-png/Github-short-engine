@@ -208,6 +208,7 @@ def main():
     parser.add_argument("--starts", default="auto", help="Legacy input; automatic AI selection is used")
     parser.add_argument("--model", default="base", choices=["tiny", "base", "small"])
     parser.add_argument("--dubbing-mode", default="original", choices=["original", "english"], help="Keep source audio or create an English AI dub before rendering.")
+    parser.add_argument("--include-subtitles", default="false", choices=["true", "false"], help="Burn English subtitles into the English-dubbed video.")
     args = parser.parse_args()
 
     if not args.url.startswith("https://"):
@@ -229,6 +230,9 @@ def main():
 
     # Optional AI dubbing happens before the full-video copy and Shorts selection.
     # Dublaro auto-detects the source language from its Whisper transcript.
+    if args.include_subtitles == "true" and args.dubbing_mode != "english":
+        raise SystemExit("English subtitles can currently be embedded only when English dubbing is selected.")
+
     if args.dubbing_mode == "english":
         dubbed = output_dir / "dubbed-video.mp4"
         print("Starting English AI dubbing with Dublaro (auto source-language detection)...", flush=True)
@@ -249,6 +253,7 @@ def main():
             "--background-mode", "ducked",
             "--no-diarize",
             "--no-fit-video",
+            "--subtitle-embed", "hard" if args.include_subtitles == "true" else "none",
         ])
         if not dubbed.is_file() or dubbed.stat().st_size < 1024:
             raise SystemExit("Dublaro finished without producing a valid dubbed video.")
